@@ -762,7 +762,8 @@ let
         health = "healthy";
         notes = [
           "Electron note-taking app wrapped with nixGL; pinned to XWayland with the NVIDIA Vulkan-ICD guard like the other Electron catalog apps."
-          "Runtime-validated 2026-07-03: launches, GPU process confirmed on the NVIDIA GPU (nvidia-smi type G), crash-free on repeat. The MESA-LOADER /run/opengl-driver/lib/gbm warning is a harmless ANGLE backend-probe miss that falls through to working nixGL/NVIDIA GL — do NOT add --use-gl=desktop (tested: causes GPU fatals) or --disable-gpu (would drop the working accel)."
+          "GPU acceleration AUTHORITATIVELY CONFIRMED 2026-07-03 via getGPUFeatureStatus / chrome://gpu through the full nixGL stack: active GL_RENDERER = ANGLE-OpenGL over NVIDIA 595.71.05; Canvas/Compositing/Rasterization/WebGL/WebGPU/VideoDecode all hardware-accelerated (a --disable-gpu control flips the whole map to software, proving it genuine)."
+          "The recurring 'MESA-LOADER: failed to open /run/opengl-driver/lib/gbm/dri_gbm.so' line is purely COSMETIC: nixpkgs mesa-libgbm bakes in that NixOS-only backend path (absent on Fedora), so Chromium's GBM native-buffer PROBE misses — it never touches the ANGLE-OpenGL render path. Rejected fixes: --use-gl=desktop (GPU fatals), --disable-gpu (kills accel), --render-node-override (redundant no-op, single render node), --ozone-platform=wayland (fights the XWayland/fcitx pin + Vulkan guard). Only lever that would silence the line: extraEnv GBM_BACKENDS_PATH=/usr/lib64/gbm — deliberately NOT applied, the warning is harmless."
         ];
       };
       desktopName = "Obsidian (nixGL)";

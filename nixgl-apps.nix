@@ -781,18 +781,23 @@ let
     readest = standardApp {
       pkg = pkgs.readest;
       platform = "x11";
-      # Tauri on WebKitGTK 4.1 (GTK3) — no Chromium/GTK4 Vulkan probe, so no VK
-      # guard. WEBKIT_DISABLE_DMABUF_RENDERER (also set host-wide) avoids the
-      # NVIDIA surfaceless-EGL WebKit path; set per-app too, like ayugram, so it
-      # holds regardless of launch context. Pinned to XWayland.
+      # NOTE: platform=x11 is a NO-OP for a pure GTK app (it only sets
+      # QT_QPA_PLATFORM), so readest actually runs on NATIVE WAYLAND — which is
+      # what we want here: sharp on this fractional-scaling setup, and the
+      # XWayland GL path crashes (see notes).
+      # WEBKIT_DISABLE_DMABUF_RENDERER forces WebKit onto SHM/software
+      # compositing. WebKitGTK's DMABUF/GBM accelerated path is broken on NVIDIA
+      # (upstream WONTFIX webkit.org/262607 — NVIDIA GBM lacks the formats WebKit
+      # requests → blank windows / Error-71 crashes), so this is the documented
+      # NVIDIA escape hatch. Cost: CPU compositing (the perceptible lag).
       extraEnv = {
         WEBKIT_DISABLE_DMABUF_RENDERER = "1";
       };
       compatibility = {
         health = "healthy";
         notes = [
-          "Tauri ebook reader (WebKitGTK 4.1 / GTK3) wrapped with nixGL; pinned to XWayland with WebKit DMABUF disabled to avoid NVIDIA EGL aborts."
-          "Runtime-validated 2026-07-03: clean launch + 15s survival, no coredump, no GL/EGL errors."
+          "Tauri ebook reader (WebKitGTK 4.1 / GTK3), NATIVE WAYLAND, nixGL-wrapped. Stable + sharp, but SOFTWARE-composited: WebKitGTK GPU/DMABUF compositing is broken on NVIDIA (upstream WONTFIX) and dead-by-default under nixGL (the /run/opengl-driver/lib/gbm loader miss)."
+          "Lag investigated 2026-07-04 (full config matrix tested): the ONLY GPU-accelerating config (GDK_BACKEND=x11 + DMABUF on) does reach the RTX 4060 but SIGSEGVs in libnvidia-eglcore within tens of seconds AND is XWayland-blurry on fractional scaling — disqualified. GBM_BACKENDS_PATH=/usr/lib64/gbm does NOT help WebKit (unlike Chromium — GDK GL-init fails upstream) and busy-loops at 73% CPU with DMABUF on. Current config is the least-laggy STABLE option; a real fix needs upstream (WebKitGTK GTK4 NVIDIA-Wayland GL) or an Electron-based reader."
         ];
       };
       desktopName = "Readest (nixGL)";

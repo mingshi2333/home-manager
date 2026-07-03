@@ -750,6 +750,74 @@ let
       icon = "zotero";
     };
 
+    obsidian = standardApp {
+      pkg = pkgs.obsidian;
+      repairProfile = "xwayland-safe";
+      # Electron on this NVIDIA host hits the same Chromium GPU Vulkan-ICD crash
+      # class as tradingview/codex/claude — guard it preemptively (zero-cost for
+      # GL-rendered Electron).
+      disableVulkan = true;
+      disableChromiumVulkan = true;
+      compatibility = {
+        health = "healthy";
+        notes = [
+          "Electron note-taking app wrapped with nixGL; pinned to XWayland with the NVIDIA Vulkan-ICD guard like the other Electron catalog apps."
+          "Runtime-validated 2026-07-03: launches, GPU process confirmed on the NVIDIA GPU (nvidia-smi type G), crash-free on repeat. The MESA-LOADER /run/opengl-driver/lib/gbm warning is a harmless ANGLE backend-probe miss that falls through to working nixGL/NVIDIA GL — do NOT add --use-gl=desktop (tested: causes GPU fatals) or --disable-gpu (would drop the working accel)."
+        ];
+      };
+      desktopName = "Obsidian (nixGL)";
+      comment = "Obsidian knowledge base (nixGL)";
+      categories = [
+        "Office"
+        "Utility"
+      ];
+      icon = "obsidian";
+      mimeTypes = [ "x-scheme-handler/obsidian" ];
+      execArgs = "%u";
+    };
+
+    readest = standardApp {
+      pkg = pkgs.readest;
+      platform = "x11";
+      # Tauri on WebKitGTK 4.1 (GTK3) — no Chromium/GTK4 Vulkan probe, so no VK
+      # guard. WEBKIT_DISABLE_DMABUF_RENDERER (also set host-wide) avoids the
+      # NVIDIA surfaceless-EGL WebKit path; set per-app too, like ayugram, so it
+      # holds regardless of launch context. Pinned to XWayland.
+      extraEnv = {
+        WEBKIT_DISABLE_DMABUF_RENDERER = "1";
+      };
+      compatibility = {
+        health = "healthy";
+        notes = [
+          "Tauri ebook reader (WebKitGTK 4.1 / GTK3) wrapped with nixGL; pinned to XWayland with WebKit DMABUF disabled to avoid NVIDIA EGL aborts."
+          "Runtime-validated 2026-07-03: clean launch + 15s survival, no coredump, no GL/EGL errors."
+        ];
+      };
+      desktopName = "Readest (nixGL)";
+      comment = "Modern ebook reader supporting EPUB, MOBI, CBZ and more (nixGL)";
+      categories = [
+        "Office"
+        "Viewer"
+      ];
+      icon = "readest";
+      # Ebook-specific types only. Deliberately NOT application/pdf (pinned to
+      # chromium in desktop-entries.nix) or text/plain (would hijack Kate).
+      mimeTypes = [
+        "application/epub+zip"
+        "application/x-mobipocket-ebook"
+        "application/vnd.amazon.ebook"
+        "application/vnd.amazon.mobi8-ebook"
+        "application/x-cbz"
+        "application/x-cbr"
+        "application/x-cb7"
+        "application/x-cbt"
+        "application/x-fictionbook+xml"
+        "application/x-zip-compressed-fb2"
+        "application/x-sony-bbeb"
+      ];
+      execArgs = "%U";
+    };
+
     anki = standardApp {
       pkg = pkgs.anki;
       platform = "xcb";

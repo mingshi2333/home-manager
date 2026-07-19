@@ -2,8 +2,9 @@
   description = "Personal home-manager configuration with modular structure";
 
   inputs = {
-    # nixpkgs follows nixos-unstable branch for up-to-date packages.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # nixpkgs follows nixpkgs-unstable: the channel for standalone (non-NixOS)
+    # nix users; advances faster than nixos-unstable (no NixOS test gate).
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
     # Home Manager for declarative user environment management
     home-manager = {
@@ -50,18 +51,39 @@
         # home-manager actually applies. A predicate on THIS pkgs set would be
         # dead: home-manager re-imports nixpkgs with the module's nixpkgs.config
         # and only takes pkgs.path/overlays/system from here.
-        overlays = [
-          # gearlever pulls dwarfs transitively (currently 0.14.0); its default
-          # build fails against boost 1.89 (missing boost_system), so pin dwarfs'
-          # boost to 1.87. NOT dead code — dwarfs is in the build closure via
-          # gearlever. Re-test dropping this whenever bumping nixpkgs.
-          (final: prev: {
-            dwarfs = prev.dwarfs.override {
-              boost = prev.boost187;
-            };
-          })
-        ];
+        # The dwarfs/boost187 overlay (gearlever's transitive dwarfs failed
+        # against boost 1.89) was dropped on the nixpkgs-unstable switch
+        # 2026-07-18: hydra now builds plain dwarfs 0.14.0 with boost 1.89.
+        overlays = [ ];
       };
+
+      # Shared source-pin refresher: regenerates `sources/karing.nix` (newest
+      # GitHub release incl. pre-releases) and `nvidia/*` (from the host
+      # /proc driver version). Exposed below as `nix run .#update` so it always
+      # evaluates from the working tree — no frozen store copy, no bootstrap
+      # trap — and stays decoupled from activation (it never switches).
+      refreshScript = pkgs.writeShellScript "hms-refresh" (
+        builtins.replaceStrings
+          [
+            "@grep_bin@"
+            "@awk_bin@"
+            "@curl_bin@"
+            "@jq_bin@"
+            "@nix_bin@"
+            "@nix_instantiate_bin@"
+            "@nix_prefetch_url_bin@"
+          ]
+          [
+            "${pkgs.gnugrep}/bin/grep"
+            "${pkgs.gawk}/bin/awk"
+            "${pkgs.curl}/bin/curl"
+            "${pkgs.jq}/bin/jq"
+            "${pkgs.nix}/bin/nix"
+            "${pkgs.nix}/bin/nix-instantiate"
+            "${pkgs.nix}/bin/nix-prefetch-url"
+          ]
+          (builtins.readFile ./ops/hms-refresh.sh)
+      );
     in
     {
       packages.${system}.home-manager = home-manager.packages.${system}.home-manager;
@@ -116,13 +138,24 @@
         ];
       };
 
-      # `nix run .#test` — the CI-safe eval/build test tiers (not the live ones).
-      apps.${system}.test = {
-        type = "app";
-        meta.description = "Run the CI-safe test tiers (tests/ci.sh) from the working tree";
-        program = "${pkgs.writeShellScript "hm-ci-tests" ''
-          exec ${pkgs.bash}/bin/bash tests/ci.sh
-        ''}";
+      apps.${system} = {
+        # `nix run .#test` — the CI-safe eval/build test tiers (not the live ones).
+        test = {
+          type = "app";
+          meta.description = "Run the CI-safe test tiers (tests/ci.sh) from the working tree";
+          program = "${pkgs.writeShellScript "hm-ci-tests" ''
+            exec ${pkgs.bash}/bin/bash tests/ci.sh
+          ''}";
+        };
+
+        # `nix run .#update` — refresh source pins (karing, nvidia) from the
+        # working tree. Refresh only; it never switches. Run a switch afterward
+        # (hmu composes both) to apply. Must be invoked from the repo root.
+        update = {
+          type = "app";
+          meta.description = "Refresh managed source pins (karing, nvidia); does not switch";
+          program = "${refreshScript}";
+        };
       };
     };
 }

@@ -26,4 +26,12 @@ if rg -n 'sources/(qq|karing|telegram)\.nix' modules packages --glob '!packages/
   exit 1
 fi
 
+# The refresher must stay decoupled from activation: it regenerates source pins
+# only. A switch inside it would reintroduce the refresh->switch coupling and,
+# via the frozen store copy, the bootstrap/clobber trap this refactor removed.
+if rg -n 'home-manager -- switch|switch --flake' ops/hms-refresh.sh >/dev/null; then
+  echo "ops/hms-refresh.sh must not switch; activation is a separate step" >&2
+  exit 1
+fi
+
 echo "source boundary checks passed"

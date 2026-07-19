@@ -52,6 +52,30 @@ in
     lib.mapAttrsToList mkDesktopItemPackage config.local.nixgl.desktopEntries
   );
 
+  # Fedora's system-wide SELinux Troubleshooter autostart
+  # (/etc/xdg/autostart/sealertauto.desktop) exits 1 on every login because
+  # SELinux is disabled on this host, leaving a failed unit that degrades the
+  # user systemd session on every boot. Hidden=true overrides it user-side.
+  xdg.configFile."autostart/sealertauto.desktop".text = ''
+    [Desktop Entry]
+    Type=Application
+    Name=SELinux Troubleshooter
+    Hidden=true
+  '';
+
+  # Telegram autostarts at login, minimized to the tray (-startintray). Exec
+  # goes through the HM-managed ~/.local/bin alias so this file's content is
+  # stable across wrapper rebuilds. Replaces the imperative AyuGram autostart
+  # files that lived in ~/.config/autostart before 2026-07-18.
+  xdg.configFile."autostart/org.telegram.desktop.desktop".text = ''
+    [Desktop Entry]
+    Type=Application
+    Name=Telegram Desktop
+    Exec=${config.home.homeDirectory}/.local/bin/telegram -startintray
+    Icon=org.telegram.desktop
+    Terminal=false
+  '';
+
   home.activation.refreshDesktopDatabase = config.lib.dag.entryAfter [ "reloadSystemd" ] ''
     $DRY_RUN_CMD mkdir -p "${defaultWorkingDirectory}"
     $DRY_RUN_CMD mkdir -p $HOME/.local/share/applications

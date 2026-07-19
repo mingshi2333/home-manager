@@ -964,10 +964,10 @@ let
       execArgs = "%u";
     };
 
-    ayugram = standardApp {
-      pkg = pkgs.ayugram-desktop;
-      name = "com.ayugram.desktop";
-      binary = "AyuGram";
+    telegram = standardApp {
+      pkg = pkgs.telegram-desktop;
+      name = "org.telegram.desktop";
+      binary = "Telegram";
       extraEnv = {
         QT_QPA_PLATFORM = "xcb";
         QTWEBENGINE_DISABLE_SANDBOX = "1";
@@ -976,25 +976,28 @@ let
       compatibility = {
         health = "suspected";
         notes = [
-          "Pinned to XWayland as the Telegram-compatible tg:// handler; WebKit webviews keep GPU painting but avoid DMABUF to reduce surfaceless EGL aborts."
+          "Official tdesktop from nixpkgs; replaced AyuGram 2026-07-18. Keeps the env pinning AyuGram used (shared codebase): XWayland + WebKit without DMABUF to reduce surfaceless EGL aborts."
+          "Autostarts at login (tray via -startintray) through the autostart entry in modules/desktop-entries.nix."
         ];
       };
       aliases = [
-        "AyuGram"
-        "Ayugram"
-        "ayugram"
-        "ayugram-desktop"
+        "Telegram"
+        "telegram"
+        "telegram-desktop"
       ];
-      desktopName = "Ayugram Desktop";
-      comment = "Ayugram Desktop (nixGL)";
+      desktopName = "Telegram Desktop";
+      comment = "Telegram Desktop (nixGL)";
       categories = [
         "Network"
         "InstantMessaging"
       ];
-      icon = "com.ayugram.desktop";
-      mimeTypes = [ "x-scheme-handler/tg" ];
+      icon = "org.telegram.desktop";
+      mimeTypes = [
+        "x-scheme-handler/tg"
+        "x-scheme-handler/tonsite"
+      ];
       execArgs = "-- %u";
-      dbusService = "com.ayugram.desktop.service";
+      dbusService = "org.telegram.desktop.service";
     };
 
     lenovo-legion = customApp {

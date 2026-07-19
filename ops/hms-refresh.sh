@@ -28,7 +28,14 @@ refresh_managed_app_sources() {
   fi
 
   local karing_payload=""
-  karing_payload="$("$curl_bin" -fsSL https://api.github.com/repos/KaringX/karing/releases/latest || true)"
+  # NB: /releases/latest excludes pre-releases. Karing ships the multiplex
+  # "brutal" (TCP Brutal) support only in the vX.Y.ZZ.NNNN pre-release line, so
+  # track the newest published release (pre-release OR stable) that provides a
+  # linux_amd64.rpm asset instead of the stable-only "latest".
+  karing_payload="$("$curl_bin" -fsSL 'https://api.github.com/repos/KaringX/karing/releases?per_page=15' || true)"
+  if [ -n "$karing_payload" ]; then
+    karing_payload="$(printf '%s' "$karing_payload" | "$jq_bin" -c '[.[] | select(any(.assets[]?; .name | endswith("linux_amd64.rpm")))] | max_by(.published_at) // empty')"
+  fi
   if [ -n "$karing_payload" ]; then
     local karing_tag=""
     karing_tag="$(printf '%s' "$karing_payload" | "$jq_bin" -r '.tag_name // empty')"
@@ -150,4 +157,9 @@ export SSL_CERT_FILE=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
 
 refresh_managed_app_sources
 update_nvidia_metadata
-"$nix_bin" run .#home-manager -- switch --flake .
+
+# Decoupled: this refresher only regenerates source pins. Activation is a
+# separate, explicit step (the updater must never switch — see `nix run .#update`
+# vs. the switch composed by the hmu wrapper). Keeping refresh pure is what makes
+# `nix run .#update` a safe, reviewable primitive that can't clobber-then-apply.
+echo "[hms] source pins refreshed. Review 'git diff', then apply (hmu, or your switch)."

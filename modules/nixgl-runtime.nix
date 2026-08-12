@@ -2,7 +2,6 @@
   config,
   lib,
   pkgs,
-  codexDesktopLinux,
   claudeDesktopDebian,
   ...
 }:
@@ -45,7 +44,6 @@ let
       pkgs
       nixGLBin
       fcitxEnv
-      codexDesktopLinux
       claudeDesktopDebian
       ;
   };

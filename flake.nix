@@ -15,11 +15,6 @@
     # Note: nixGL is vendored locally (nixgl-noimpure.nix) so the upstream
     # flake input is intentionally NOT declared here.
 
-    codex-desktop-linux = {
-      url = "github:ilysenko/codex-desktop-linux";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
     claude-desktop-debian = {
       # Pinned: the local patches in patches/claude-desktop-*.patch target this
       # exact upstream revision. Leaving it floating lets `hms-update` bump it to
@@ -95,7 +90,6 @@
         # Extra arguments passed to all modules
         extraSpecialArgs = {
           inherit username;
-          codexDesktopLinux = inputs.codex-desktop-linux;
           claudeDesktopDebian = inputs.claude-desktop-debian;
         };
 

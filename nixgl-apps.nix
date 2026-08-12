@@ -3,7 +3,6 @@
   pkgs,
   nixGLBin,
   fcitxEnv,
-  codexDesktopLinux,
   claudeDesktopDebian,
   enabledApps ? null,
   ...
@@ -11,7 +10,6 @@
 
 let
   system = pkgs.stdenv.hostPlatform.system;
-  codexDesktopPkg = codexDesktopLinux.packages.${system}.default;
 
   # The upstream aaddrick flake pins Claude Desktop 1.12603.1, whose minified
   # bundle emits the `--add-dir` dispatch loop at two call sites. Its #649
@@ -754,7 +752,7 @@ let
       pkg = pkgs.obsidian;
       repairProfile = "xwayland-safe";
       # Electron on this NVIDIA host hits the same Chromium GPU Vulkan-ICD crash
-      # class as tradingview/codex/claude — guard it preemptively (zero-cost for
+      # class as tradingview/claude — guard it preemptively (zero-cost for
       # GL-rendered Electron).
       disableVulkan = true;
       disableChromiumVulkan = true;
@@ -902,37 +900,6 @@ let
       icon = "tradingview";
       mimeTypes = [ "x-scheme-handler/tradingview" ];
       execArgs = "%U";
-    };
-
-    codex-desktop = standardApp {
-      pkg = codexDesktopPkg;
-      name = "codex-desktop";
-      binary = "codex-desktop";
-      repairProfile = "xwayland-safe";
-      # Preemptive guard for the same NVIDIA Vulkan-ICD crash class as tradingview.
-      disableVulkan = true;
-      disableChromiumVulkan = true;
-      extraEnv = {
-        CODEX_CLI_PATH = "${pkgs.codex}/bin/codex";
-      };
-      compatibility = {
-        health = "healthy";
-        notes = [
-          "Wrapped with nixGL on Fedora KDE Wayland; upstream launcher supports XWayland-first startup and codex:// callbacks."
-          "Preemptively disables Vulkan (VK_DRIVER_FILES + Chromium --disable-vulkan) to avoid the NVIDIA Vulkan-ICD GPU-process SIGSEGV that hit tradingview. Runtime-validated 2026-07-01: launch + 15s survival, no coredump."
-        ];
-      };
-      desktopName = "Codex Desktop (nixGL)";
-      comment = "Codex Desktop for Linux (nixGL)";
-      categories = [
-        "Development"
-      ];
-      icon = "codex-desktop";
-      mimeTypes = [
-        "x-scheme-handler/codex"
-        "x-scheme-handler/codex-browser-sidebar"
-      ];
-      execArgs = "%u";
     };
 
     claude-desktop = standardApp {

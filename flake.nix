@@ -46,10 +46,25 @@
         # home-manager actually applies. A predicate on THIS pkgs set would be
         # dead: home-manager re-imports nixpkgs with the module's nixpkgs.config
         # and only takes pkgs.path/overlays/system from here.
-        # The dwarfs/boost187 overlay (gearlever's transitive dwarfs failed
-        # against boost 1.89) was dropped on the nixpkgs-unstable switch
-        # 2026-07-18: hydra now builds plain dwarfs 0.14.0 with boost 1.89.
-        overlays = [ ];
+        overlays = [
+          (_final: prev: {
+            # DwarFS 0.14.0's vendored Folly/fbthrift relies on headers that
+            # fmt 12.2 no longer includes transitively. Keep only DwarFS on the
+            # last known-good fmt release while the rest of nixpkgs stays current.
+            dwarfs = prev.dwarfs.override {
+              fmt = prev.fmt_12.overrideAttrs (_oldAttrs: {
+                version = "12.1.0";
+                src = prev.fetchFromGitHub {
+                  owner = "fmtlib";
+                  repo = "fmt";
+                  rev = "12.1.0";
+                  hash = "sha256-ZmI1Dv0ZabPlxa02OpERI47jp7zFfjpeWCy1WyuPYZ0=";
+                };
+                patches = [ ];
+              });
+            };
+          })
+        ];
       };
 
       # Shared source-pin refresher: regenerates `sources/karing.nix` (newest
@@ -107,6 +122,9 @@
       # ripgrep-based boundary tests are sandbox-safe; the eval/build tests run
       # via `nix run .#test` (tests/ci.sh) and the live-desktop tests stay manual.
       checks.${system} = {
+        # Gearlever depends on DwarFS. Build DwarFS directly so dependency
+        # compatibility failures surface before the full Home Manager closure.
+        dwarfs-fmt-compat = pkgs.dwarfs;
         source-boundaries =
           pkgs.runCommand "check-source-boundaries" { nativeBuildInputs = [ pkgs.ripgrep ]; }
             ''

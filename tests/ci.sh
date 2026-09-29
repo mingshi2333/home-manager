@@ -14,6 +14,7 @@ bash tests/karing-package-boundary.sh
 
 echo "== tier B: eval / build tests (need nix) =="
 bash tests/compatibility-boundary.sh
+nix build --no-link --impure --file tests/wechat-fonts.nix --argstr repoRoot "$PWD"
 bash tests/bitwarden-autotype.sh
 bash tests/desktop-working-directory.sh
 bash tests/wps-wrapper.sh

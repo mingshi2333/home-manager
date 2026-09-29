@@ -14,15 +14,6 @@
 
     # Note: nixGL is vendored locally (nixgl-noimpure.nix) so the upstream
     # flake input is intentionally NOT declared here.
-
-    claude-desktop-debian = {
-      # Pinned: the local patches in patches/claude-desktop-*.patch target this
-      # exact upstream revision. Leaving it floating lets `hms-update` bump it to
-      # a tree where the patches no longer apply and the build breaks. Bump this
-      # rev deliberately together with refreshing the patches.
-      url = "github:aaddrick/claude-desktop-debian/2d1d0c59ffb94c0de8a0c5627d03c28099599792";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
@@ -41,13 +32,42 @@
 
       pkgs = import nixpkgs {
         inherit system;
-        # Unfree packages (claude-desktop, spotify, wpsoffice-cn, karing) are
+        # Unfree packages (bluemail, spotify, wpsoffice-cn, karing) are
         # gated by home.nix's `nixpkgs.config.allowUnfree = true`, which is what
         # home-manager actually applies. A predicate on THIS pkgs set would be
         # dead: home-manager re-imports nixpkgs with the module's nixpkgs.config
         # and only takes pkgs.path/overlays/system from here.
         overlays = [
           (_final: prev: {
+            # Keep Koodo off EOL Electron 41 without disabling security checks.
+            # Backport the Electron 42 V8 API fixes for both native dependencies:
+            # https://github.com/WiseLibs/better-sqlite3/pull/1475
+            # https://github.com/nodejs/nan/pull/1015 (used by cpu-features).
+            koodo-reader =
+              (prev.koodo-reader.override { electron_41 = prev.electron_42; }).overrideAttrs
+                (oldAttrs: {
+                  preBuild = (oldAttrs.preBuild or "") + ''
+                    patch -d node_modules/better-sqlite3 -p1 < ${
+                      prev.fetchurl {
+                        url = "https://github.com/WiseLibs/better-sqlite3/commit/29f2ecd66e9d2b458b9df3110102f683fc35af5f.patch";
+                        hash = "sha256-mPsZnrltycEdzUfN079Wt7SGCP9ObsoXx93l+8ZKjxI=";
+                      }
+                    }
+                    patch -d node_modules/nan -p1 < ${
+                      prev.fetchpatch {
+                        name = "nan-electron-42.patch";
+                        url = "https://github.com/nodejs/nan/commit/c54668972803f24695c1002102dfd667a0ac57e5.patch";
+                        includes = [
+                          "nan_callbacks_12_inl.h"
+                          "nan_callbacks_pre_12_inl.h"
+                          "nan_implementation_12_inl.h"
+                        ];
+                        hash = "sha256-r55baqKCi6ooW2WsqB50mv5E7wu83DftJG0bbcZzrjc=";
+                      }
+                    }
+                  '';
+                });
+
             # DwarFS 0.14.0's vendored Folly/fbthrift relies on headers that
             # fmt 12.2 no longer includes transitively. Keep only DwarFS on the
             # last known-good fmt release while the rest of nixpkgs stays current.
@@ -105,7 +125,6 @@
         # Extra arguments passed to all modules
         extraSpecialArgs = {
           inherit username;
-          claudeDesktopDebian = inputs.claude-desktop-debian;
         };
 
         modules = [
@@ -115,13 +134,49 @@
       };
 
       # `nix fmt` and the CI format gate.
-      formatter.${system} = pkgs.nixfmt;
+      formatter.${system} = pkgs.writeShellScriptBin "nixfmt" ''
+        files=()
+        flags=()
+        for arg in "$@"; do
+          if [[ "$arg" == -* ]]; then
+            flags+=("$arg")
+          else
+            files+=("$arg")
+          fi
+        done
+        if [ "''${#files[@]}" -eq 0 ]; then
+          mapfile -t files < <(${pkgs.git}/bin/git ls-files '*.nix' 2>/dev/null || find . -name '*.nix')
+        fi
+        exec ${pkgs.nixfmt}/bin/nixfmt "''${flags[@]}" "''${files[@]}"
+      '';
 
-      # `nix flake check` evaluates every output (incl. the full home config, so
-      # eval errors surface) and builds these checks. Only the two pure
-      # ripgrep-based boundary tests are sandbox-safe; the eval/build tests run
-      # via `nix run .#test` (tests/ci.sh) and the live-desktop tests stay manual.
+      # `nix flake check` evaluates every output (incl. the full home config) and
+      # runs sandboxed package/native-addon and pure source-boundary checks.
+      # The remaining eval/build tests run via `nix run .#test` (tests/ci.sh),
+      # while the live-desktop tests stay manual.
       checks.${system} = {
+        # Build Koodo and exercise both native addons with the selected Electron.
+        # RUN_AS_NODE keeps this check headless and the database stays in memory.
+        koodo-reader-electron-compat = pkgs.runCommand "check-koodo-reader-electron-compat" { } ''
+          ELECTRON_RUN_AS_NODE=1 ${pkgs.electron_42}/bin/electron <<'JS'
+          const assert = require("node:assert/strict");
+          const modules = "${pkgs.koodo-reader}/share/lib/koodo-reader/resources/app.asar/node_modules/";
+          const Database = require(modules + "better-sqlite3");
+          const db = new Database(":memory:");
+          assert.equal(db.open, true);
+          db.exec("CREATE TABLE smoke (value INTEGER NOT NULL)");
+          const insert = db.prepare("INSERT INTO smoke VALUES (?)");
+          db.transaction(() => { insert.run(20); insert.run(22); })();
+          db.function("double", value => value * 2);
+          assert.equal(db.prepare("SELECT double(sum(value)) FROM smoke").pluck().get(), 84);
+          db.close();
+          assert.equal(db.open, false);
+          const cpu = require(modules + "cpu-features")();
+          assert.ok(cpu && typeof cpu === "object" && Object.keys(cpu).length > 0);
+          console.log("Koodo native addon checks passed with Electron " + process.versions.electron);
+          JS
+          touch $out
+        '';
         # Gearlever depends on DwarFS. Build DwarFS directly so dependency
         # compatibility failures surface before the full Home Manager closure.
         dwarfs-fmt-compat = pkgs.dwarfs;

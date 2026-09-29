@@ -2,7 +2,6 @@
   config,
   lib,
   pkgs,
-  claudeDesktopDebian,
   ...
 }:
 
@@ -44,7 +43,6 @@ let
       pkgs
       nixGLBin
       fcitxEnv
-      claudeDesktopDebian
       ;
   };
   dedupApps = (builtins.attrNames nixglApps.desktopEntries) ++ [

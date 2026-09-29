@@ -3,7 +3,6 @@
   pkgs,
   nixGLBin,
   fcitxEnv,
-  claudeDesktopDebian,
   enabledApps ? null,
   ...
 }:
@@ -11,42 +10,63 @@
 let
   system = pkgs.stdenv.hostPlatform.system;
 
-  # The upstream aaddrick flake pins Claude Desktop 1.12603.1, whose minified
-  # bundle emits the `--add-dir` dispatch loop at two call sites. Its #649
-  # guard patch asserts a single occurrence and aborts the build. Rebuild the
-  # package from a locally patched copy of the upstream source so the guard
-  # filters every occurrence instead of bailing out.
-  #
-  # The upstream FHS sandbox (buildFHSEnv) replaces the host /usr, so Claude
-  # Desktop never sees the host's git and prompts to install it on every
-  # launch. The git patch adds git to the sandbox targetPkgs.
-  claudeDesktopSrc = pkgs.applyPatches {
-    name = "claude-desktop-debian-patched";
-    src = claudeDesktopDebian;
-    patches = [
-      ./patches/claude-desktop-adddir-guard.patch
-      ./patches/claude-desktop-fhs-git.patch
-    ];
-  };
-  # NOTE (import-from-derivation): callPackage-ing build files out of the built
-  # `claudeDesktopSrc` derivation forces Nix to realize it during evaluation, so
-  # `nix flake check` / pure offline eval must build it first. A clean IFD-free
-  # fix means vendoring the whole upstream subtree (build.sh + scripts/ + nix/)
-  # with both patches pre-applied — claude-desktop.nix uses `sourceRoot = ./..`
-  # and runs build.sh from it, so vendoring only the nix files does not build.
-  # Deferred: the impact is limited to pure eval (home-manager switch builds it
-  # anyway) and full vendoring adds ongoing maintenance against the pinned rev.
-  claudeDesktopNodePty = pkgs.callPackage "${claudeDesktopSrc}/nix/node-pty.nix" { };
-  claudeDesktopUnwrapped = pkgs.callPackage "${claudeDesktopSrc}/nix/claude-desktop.nix" {
-    node-pty = claudeDesktopNodePty;
-  };
-  claudeDesktopPkg = pkgs.callPackage "${claudeDesktopSrc}/nix/fhs.nix" {
-    claude-desktop = claudeDesktopUnwrapped;
-  };
   compatibilityScope = "fedora-kde-wayland";
   defaultWorkingDirectory = "${
     config.xdg.userDirs.download or "${config.home.homeDirectory}/Downloads"
   }/nix";
+  # WeChat runs inside an FHS environment that replaces the host /usr. Keep
+  # its fallback fonts and configuration on /nix/store paths, which remain
+  # visible inside that sandbox, while retaining per-user XDG fonts.
+  wechatFontConfig = pkgs.writeText "wechat-fonts.conf" ''
+    <?xml version="1.0"?>
+    <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+    <fontconfig>
+      <cachedir prefix="xdg">fontconfig</cachedir>
+      <dir prefix="xdg">fonts</dir>
+      <dir>${pkgs.noto-fonts}/share/fonts</dir>
+      <dir>${pkgs.noto-fonts-cjk-sans}/share/fonts</dir>
+      <dir>${pkgs.noto-fonts-color-emoji}/share/fonts</dir>
+      <include ignore_missing="yes">${pkgs.fontconfig.out}/etc/fonts/conf.d</include>
+      <alias binding="strong">
+        <family>sans-serif</family>
+        <prefer>
+          <family>Noto Sans</family>
+          <family>Noto Sans CJK SC</family>
+          <family>Noto Color Emoji</family>
+        </prefer>
+      </alias>
+      <match target="pattern">
+        <test name="lang" compare="contains">
+          <string>zh-cn</string>
+        </test>
+        <test name="family" compare="eq">
+          <string>sans-serif</string>
+        </test>
+        <edit name="family" mode="prepend" binding="strong">
+          <string>Noto Sans CJK SC</string>
+        </edit>
+      </match>
+      <match target="pattern">
+        <test name="lang" compare="contains">
+          <string>zh-sg</string>
+        </test>
+        <test name="family" compare="eq">
+          <string>sans-serif</string>
+        </test>
+        <edit name="family" mode="prepend" binding="strong">
+          <string>Noto Sans CJK SC</string>
+        </edit>
+      </match>
+      <match target="pattern">
+        <test name="family" qual="any" compare="eq">
+          <string>emoji</string>
+        </test>
+        <edit name="family" mode="prepend" binding="strong">
+          <string>Noto Color Emoji</string>
+        </edit>
+      </match>
+    </fontconfig>
+  '';
   allowedHealthStates = [
     "affected"
     "suspected"
@@ -606,26 +626,6 @@ let
         pkgs.lib.listToAttrs (map renderProfile availableProfiles);
     };
 
-  lenovoLegionBinScripts = {
-    ".local/bin/lenovo-legion-pkexec" = {
-      text = ''
-        #!${pkgs.bash}/bin/bash
-        export SHELL=/bin/bash
-        exec ${pkgs.util-linux}/bin/pkexec ${pkgs.lenovo-legion}/bin/legion_cli "$@"
-      '';
-      executable = true;
-    };
-
-    ".local/bin/lenovo-legion-gui-pkexec" = {
-      text = ''
-        #!${pkgs.bash}/bin/bash
-        export SHELL=/bin/bash
-        exec ${pkgs.util-linux}/bin/pkexec ${pkgs.lenovo-legion}/bin/legion_gui "$@"
-      '';
-      executable = true;
-    };
-  };
-
   apps = {
 
     gearlever = standardApp {
@@ -648,77 +648,17 @@ let
       execArgs = "%U";
     };
 
-    podman-desktop = standardApp {
-      pkg = pkgs.podman-desktop;
-      platform = "wayland";
-      compatibility = {
-        health = "healthy";
-        notes = [ "Wayland launch path is the intended default on this host." ];
-      };
-      desktopName = "Podman Desktop (nixGL)";
-      comment = "Podman Desktop (nixGL)";
-      categories = [
-        "Development"
-        "Utility"
-        "X-Virtualization"
-      ];
-      icon = "podman-desktop";
-    };
-
-    cozy = standardApp {
-      pkg = pkgs.cozy;
-      platform = "x11";
-      # GTK4's GSK renderer probes Vulkan on window realize and SIGSEGVs in the
-      # NVIDIA Vulkan ICD on this host; gtkRenderer forces the GL renderer and
-      # skips the probe (same as gearlever).
-      gtkRenderer = "gl";
-      compatibility = {
-        health = "healthy";
-        notes = [
-          "Pinned to XWayland until a native Wayland stance is proven."
-          "GTK4 GSK Vulkan probe crashed in the NVIDIA Vulkan ICD on startup; disabled via gtkRenderer = \"gl\". Runtime-validated 2026-07-01: launch + 15s survival, no coredump."
-        ];
-      };
-      desktopName = "cozy (nixGL)";
-      comment = "cozy (nixGL)";
-      categories = [
-        "Development"
-        "Utility"
-        "X-Virtualization"
-      ];
-      icon = "cozy";
-    };
-
-    qq = electronProfiledApp {
-      enable = false;
-      pkg = pkgs.qq;
-      defaultProfile = "xwayland-safe";
-      exposedProfiles = [ "wayland-test" ];
-      profileLabels = {
-        xwayland-safe = "Safe";
-        wayland-test = "Wayland test";
-      };
-      compatibility = {
-        health = "affected";
-        notes = [
-          "Default profile is pinned to XWayland while clipboard and long-session regressions are under repair."
-        ];
-      };
-      desktopName = "QQ (nixGL)";
-      comment = "QQ Instant Messaging (nixGL)";
-      categories = [
-        "Network"
-        "InstantMessaging"
-      ];
-      icon = "qq";
-    };
-
     wechat = standardApp {
       pkg = pkgs.wechat;
-      platform = "wayland";
+      platform = "x11";
+      extraEnv = {
+        FONTCONFIG_FILE = "${wechatFontConfig}";
+      };
       compatibility = {
         health = "suspected";
-        notes = [ "Wayland path is explicit, but recurring host-specific issues are still under review." ];
+        notes = [
+          "Pinned to XCB because the upstream Linux client does not support native Wayland. Its FHS sandbox receives Nix-store-backed Noto Sans, Simplified Chinese CJK, and Color Emoji fallbacks."
+        ];
       };
       desktopName = "wechat (nixGL)";
       comment = "wechat Instant Messaging (nixGL)";
@@ -877,58 +817,31 @@ let
       icon = "element-desktop";
     };
 
-    tradingview = standardApp {
-      pkg = pkgs.tradingview;
+    bluemail = standardApp {
+      pkg = pkgs.bluemail;
       repairProfile = "xwayland-safe";
       disableVulkan = true;
       disableChromiumVulkan = true;
-      # --use-gl=desktop forces native GL instead of ANGLE (a real rendering-path
-      # choice, kept explicit rather than folded into disableChromiumVulkan).
-      extraFlags = [ "--use-gl=desktop" ];
       compatibility = {
         health = "healthy";
         notes = [
-          "Pinned to XWayland and disables Chromium Vulkan probing after GPU child processes crashed in the NVIDIA Vulkan ICD. Runtime-validated 2026-07-01: launch + 15s survival, no coredump."
+          "Electron email client wrapped with nixGL; pinned to XWayland with NVIDIA Vulkan guard."
         ];
       };
-      desktopName = "TradingView (nixGL)";
-      comment = "TradingView Desktop (nixGL)";
+      desktopName = "BlueMail (nixGL)";
+      comment = "Cross platform email and calendar app, with AI features and a modern design";
       categories = [
         "Office"
-        "Finance"
+        "Network"
+        "Email"
       ];
-      icon = "tradingview";
-      mimeTypes = [ "x-scheme-handler/tradingview" ];
-      execArgs = "%U";
-    };
-
-    claude-desktop = standardApp {
-      pkg = claudeDesktopPkg;
-      name = "claude-desktop";
-      binary = "claude-desktop";
-      repairProfile = "xwayland-safe";
-      # Preemptive guard for the same NVIDIA Vulkan-ICD crash class as tradingview
-      # (Electron GPU child probing Vulkan). Zero-cost for GL-rendered Electron;
-      # the env is inherited by the Chromium subprocess and the bwrap sandbox.
-      disableVulkan = true;
-      disableChromiumVulkan = true;
-      compatibility = {
-        health = "healthy";
-        notes = [
-          "Wrapped with nixGL on Fedora KDE Wayland; uses the aaddrick Claude Desktop Debian flake FHS package so MCP servers have a conventional runtime environment."
-          "Preemptively disables Vulkan (VK_DRIVER_FILES + Chromium --disable-vulkan) to avoid the NVIDIA Vulkan-ICD GPU-process SIGSEGV that hit tradingview. Runtime-validated 2026-07-01: launch + 15s survival, no coredump; graceful SIGTERM exits cleanly."
-        ];
-      };
-      desktopName = "Claude Desktop (nixGL)";
-      comment = "Claude Desktop for Linux (nixGL)";
-      categories = [
-        "Development"
-      ];
-      icon = "claude-desktop";
+      icon = "bluemail";
       mimeTypes = [
-        "x-scheme-handler/claude"
+        "x-scheme-handler/me.blueone.linux"
+        "x-scheme-handler/mailto"
+        "x-scheme-handler/bluemail-notif"
       ];
-      execArgs = "%u";
+      execArgs = "%U";
     };
 
     telegram = standardApp {
@@ -965,32 +878,6 @@ let
       ];
       execArgs = "-- %u";
       dbusService = "org.telegram.desktop.service";
-    };
-
-    lenovo-legion = customApp {
-      compatibility = {
-        health = "unknown";
-        notes = [
-          "Privileged helper is cataloged for inventory visibility but is outside nixGL wrapper policy."
-        ];
-      };
-      shellAliases = {
-        legionpk = "lenovo-legion-pkexec";
-      };
-      binScripts = lenovoLegionBinScripts;
-      desktopId = "lenovo-legion-gui-pkexec";
-      desktopEntry = {
-        name = "Lenovo Legion Control (pkexec)";
-        exec = "${config.home.homeDirectory}/.local/bin/lenovo-legion-gui-pkexec";
-        terminal = false;
-        type = "Application";
-        comment = "Lenovo Legion Control via pkexec";
-        categories = [
-          "Utility"
-          "System"
-        ];
-        icon = "computer";
-      };
     };
   };
 

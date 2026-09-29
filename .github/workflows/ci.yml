@@ -23,11 +23,10 @@ jobs:
       - run: nix run nixpkgs#nixfmt -- --check $(git ls-files '*.nix')
 
   # Deep eval gate: force-evaluate the entire home configuration (all modules,
-  # the nixgl-apps catalog, package metadata). A full activationPackage BUILD is
+  # the apps catalog, package metadata). A full activationPackage BUILD is
   # deliberately out of scope — the closure (spotify, wpsoffice-cn, Electron
   # apps, QtWebEngine) exceeds a hosted runner's disk. Evaluating the drvPath
-  # catches every eval-time error; only the small claude-desktop applyPatches
-  # derivation is realized (import-from-derivation, documented in nixgl-apps.nix).
+  # catches every eval-time error.
   eval:
     runs-on: ubuntu-latest
     steps:

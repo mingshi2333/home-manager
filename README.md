@@ -13,11 +13,12 @@ generated planning notes, cache files, and editor state are ignored.
 - `hosts/mingshi/home.nix` - host identity and home directory
 - `profiles/` - thin module groups
 - `modules/` - Home Manager modules and activation hooks
-- `nixgl-apps.nix` - nixGL-wrapped GUI application catalog
-- `nixgl-noimpure.nix` - local nixGL wrapper implementation
+- `lib/` - nixGL wrapping engine and DSL definitions (`lib/nixgl-wrapper.nix`)
+- `apps/` - per-application nixGL-wrapped catalog (auto-discovered from `apps/*.nix`)
+- `nixgl-noimpure.nix` - local pure nixGL wrapper implementation
 - `packages/` - custom package expressions
 - `sources/` - source metadata for custom packages
-- `nvidia/` - NVIDIA runtime metadata consumed by nixGL
+- `nvidia/` - NVIDIA runtime metadata (`nvidia/driver.json`) consumed by nixGL
 - `ops/` - maintenance scripts used by helper aliases
 - `tests/` - shell checks for generated config boundaries
 
@@ -39,16 +40,18 @@ nix run .#home-manager -- switch --flake .
 
 ## Adding GUI Apps
 
-Regular nixGL-wrapped applications belong in `nixgl-apps.nix`:
+Regular nixGL-wrapped applications belong in `apps/<name>.nix` (auto-discovered):
 
 ```nix
-myapp = standardApp {
+{ pkgs, standardApp, ... }:
+
+standardApp {
   pkg = pkgs.myapp;
   platform = "wayland";
   categories = [ "Utility" ];
   mimeTypes = [ "x-scheme-handler/myapp" ];
   execArgs = "%U";
-};
+}
 ```
 
 Use `standardApp` for normal nixGL wrappers and `customApp` for hand-written
@@ -120,5 +123,5 @@ uses a one-page TOTP form. Direct shortcuts still exist for common fallback path
 `xdotool` for XWayland/X11 windows.
 
 WPS Office is managed in `modules/wps.nix` because it needs multiple wrapper-backed
-desktop entries. Most other GUI apps should stay in the shared `nixgl-apps.nix`
+desktop entries. Most other GUI apps should stay in the shared `apps/`
 catalog.

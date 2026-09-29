@@ -1,10 +1,14 @@
+# nixGL application wrapping engine and DSL.
+#
+# This library provides the infrastructure for wrapping Nix-packaged GUI
+# applications with nixGL on a non-NixOS host (Fedora KDE Wayland + NVIDIA).
+# Individual applications are declared in ../apps/ and assembled by
+# ../apps/default.nix, which calls `buildCatalog` to produce the final output.
 {
   config,
   pkgs,
   nixGLBin,
   fcitxEnv,
-  enabledApps ? null,
-  ...
 }:
 
 let
@@ -14,69 +18,15 @@ let
   defaultWorkingDirectory = "${
     config.xdg.userDirs.download or "${config.home.homeDirectory}/Downloads"
   }/nix";
-  # WeChat runs inside an FHS environment that replaces the host /usr. Keep
-  # its fallback fonts and configuration on /nix/store paths, which remain
-  # visible inside that sandbox, while retaining per-user XDG fonts.
-  wechatFontConfig = pkgs.writeText "wechat-fonts.conf" ''
-    <?xml version="1.0"?>
-    <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-    <fontconfig>
-      <cachedir prefix="xdg">fontconfig</cachedir>
-      <dir prefix="xdg">fonts</dir>
-      <dir>${pkgs.noto-fonts}/share/fonts</dir>
-      <dir>${pkgs.noto-fonts-cjk-sans}/share/fonts</dir>
-      <dir>${pkgs.noto-fonts-color-emoji}/share/fonts</dir>
-      <include ignore_missing="yes">${pkgs.fontconfig.out}/etc/fonts/conf.d</include>
-      <alias binding="strong">
-        <family>sans-serif</family>
-        <prefer>
-          <family>Noto Sans</family>
-          <family>Noto Sans CJK SC</family>
-          <family>Noto Color Emoji</family>
-        </prefer>
-      </alias>
-      <match target="pattern">
-        <test name="lang" compare="contains">
-          <string>zh-cn</string>
-        </test>
-        <test name="family" compare="eq">
-          <string>sans-serif</string>
-        </test>
-        <edit name="family" mode="prepend" binding="strong">
-          <string>Noto Sans CJK SC</string>
-        </edit>
-      </match>
-      <match target="pattern">
-        <test name="lang" compare="contains">
-          <string>zh-sg</string>
-        </test>
-        <test name="family" compare="eq">
-          <string>sans-serif</string>
-        </test>
-        <edit name="family" mode="prepend" binding="strong">
-          <string>Noto Sans CJK SC</string>
-        </edit>
-      </match>
-      <match target="pattern">
-        <test name="family" qual="any" compare="eq">
-          <string>emoji</string>
-        </test>
-        <edit name="family" mode="prepend" binding="strong">
-          <string>Noto Color Emoji</string>
-        </edit>
-      </match>
-    </fontconfig>
-  '';
-  allowedHealthStates = [
-    "affected"
-    "suspected"
-    "healthy"
-    "unknown"
-  ];
 
   normalizeCompatibilityMeta =
     name: compatibility:
     let
+      allowedHealthStates = [
+        "healthy"
+        "affected"
+        "suspected"
+      ];
       meta = compatibility;
       health = meta.health or "unknown";
     in
@@ -626,297 +576,58 @@ let
         pkgs.lib.listToAttrs (map renderProfile availableProfiles);
     };
 
-  apps = {
-
-    gearlever = standardApp {
-      pkg = pkgs.gearlever;
-      gtkRenderer = "gl";
-      compatibility = {
-        health = "healthy";
-        notes = [
-          "GTK renderer override (gtkRenderer = gl) runtime-validated 2026-07-01: launch + 15s survival, no coredump."
-        ];
-      };
-      desktopName = "Gear Lever (nixGL)";
-      comment = "Manage AppImages with Gear Lever (wrapped by nixGL)";
-      categories = [
-        "GTK"
-        "Utility"
-      ];
-      icon = "it.mijorus.gearlever";
-      mimeTypes = [ "application/vnd.appimage" ];
-      execArgs = "%U";
-    };
-
-    wechat = standardApp {
-      pkg = pkgs.wechat;
-      platform = "x11";
-      extraEnv = {
-        FONTCONFIG_FILE = "${wechatFontConfig}";
-      };
-      compatibility = {
-        health = "suspected";
-        notes = [
-          "Pinned to XCB because the upstream Linux client does not support native Wayland. Its FHS sandbox receives Nix-store-backed Noto Sans, Simplified Chinese CJK, and Color Emoji fallbacks."
-        ];
-      };
-      desktopName = "wechat (nixGL)";
-      comment = "wechat Instant Messaging (nixGL)";
-      categories = [
-        "Network"
-        "InstantMessaging"
-      ];
-      icon = "wechat";
-    };
-
-    zotero = standardApp {
-      pkg = pkgs.zotero;
-      platform = "x11";
-      extraEnv = {
-        GTK_IM_MODULE_FILE = "${config.home.homeDirectory}/.nix-profile/etc/gtk-3.0/immodules.cache";
-      };
-      compatibility = {
-        health = "affected";
-        notes = [ "Startup instability remains unresolved on Fedora KDE Wayland." ];
-      };
-      desktopName = "Zotero (nixGL)";
-      comment = "Zotero (nixGL)";
-      categories = [
-        "Office"
-        "Utility"
-      ];
-      icon = "zotero";
-    };
-
-    obsidian = standardApp {
-      pkg = pkgs.obsidian;
-      repairProfile = "xwayland-safe";
-      # Electron on this NVIDIA host hits the same Chromium GPU Vulkan-ICD crash
-      # class as tradingview/claude — guard it preemptively (zero-cost for
-      # GL-rendered Electron).
-      disableVulkan = true;
-      disableChromiumVulkan = true;
-      compatibility = {
-        health = "healthy";
-        notes = [
-          "Electron note-taking app wrapped with nixGL; pinned to XWayland with the NVIDIA Vulkan-ICD guard like the other Electron catalog apps."
-          "GPU acceleration AUTHORITATIVELY CONFIRMED 2026-07-03 via getGPUFeatureStatus / chrome://gpu through the full nixGL stack: active GL_RENDERER = ANGLE-OpenGL over NVIDIA 595.71.05; Canvas/Compositing/Rasterization/WebGL/WebGPU/VideoDecode all hardware-accelerated (a --disable-gpu control flips the whole map to software, proving it genuine)."
-          "The recurring 'MESA-LOADER: failed to open /run/opengl-driver/lib/gbm/dri_gbm.so' line is purely COSMETIC: nixpkgs mesa-libgbm bakes in that NixOS-only backend path (absent on Fedora), so Chromium's GBM native-buffer PROBE misses — it never touches the ANGLE-OpenGL render path. Rejected fixes: --use-gl=desktop (GPU fatals), --disable-gpu (kills accel), --render-node-override (redundant no-op, single render node), --ozone-platform=wayland (fights the XWayland/fcitx pin + Vulkan guard). Only lever that would silence the line: extraEnv GBM_BACKENDS_PATH=/usr/lib64/gbm — deliberately NOT applied, the warning is harmless."
-          "Why disableVulkan/disableChromiumVulkan and NOT the Vulkan backend: tested 2026-07-03 with --use-angle=vulkan + --enable-features=Vulkan and no guard — ANGLE briefly enumerates a Vulkan 1.4.329 device on the RTX 4060 but the GPU process then SIGSEGVs (exit 139) 3x in a row, Chromium's 3-strikes disables the GPU, and gpu_compositing falls back to disabled_software. nixGL's NVIDIA Vulkan ICD is broken here; ANGLE-OpenGL is the only stable hardware path. Keep Vulkan disabled."
-        ];
-      };
-      desktopName = "Obsidian (nixGL)";
-      comment = "Obsidian knowledge base (nixGL)";
-      categories = [
-        "Office"
-        "Utility"
-      ];
-      icon = "obsidian";
-      mimeTypes = [ "x-scheme-handler/obsidian" ];
-      execArgs = "%u";
-    };
-
-    koodo-reader = standardApp {
-      pkg = pkgs.koodo-reader;
-      repairProfile = "xwayland-safe";
-      # Electron ebook reader (replaces the removed WebKitGTK readest). Same
-      # Chromium GPU Vulkan-ICD crash class as the other Electron apps — guard
-      # it; in return it gets ANGLE-OpenGL hardware acceleration here, unlike
-      # any WebKitGTK reader (readest/foliate) which is stuck on software.
-      disableVulkan = true;
-      disableChromiumVulkan = true;
-      compatibility = {
-        health = "healthy";
-        notes = [
-          "Electron ebook reader wrapped with nixGL; pinned to XWayland with the NVIDIA Vulkan-ICD guard like the other Electron catalog apps."
-          "Runtime-validated 2026-07-04: launches, GPU process confirmed on the NVIDIA GPU (nvidia-smi type G, ~243 MiB VRAM) = real ANGLE-OpenGL hardware acceleration, no GL/SwiftShader errors, crash-free. The GPU-accelerated replacement for the removed software-rendered WebKitGTK readest."
-        ];
-      };
-      desktopName = "Koodo Reader (nixGL)";
-      comment = "Koodo Reader ebook reader (nixGL)";
-      categories = [
-        "Office"
-        "Viewer"
-      ];
-      icon = "koodo-reader";
-      # Ebook formats only. Deliberately NOT application/pdf (pinned to chromium
-      # in desktop-entries.nix) — Koodo can still open PDFs via "Open With".
-      mimeTypes = [
-        "application/epub+zip"
-        "application/x-mobipocket-ebook"
-        "application/vnd.amazon.ebook"
-        "application/vnd.amazon.mobi8-ebook"
-        "application/x-cbz"
-        "application/x-cbr"
-        "application/x-cbt"
-        "application/x-cb7"
-        "application/x-fictionbook+xml"
-      ];
-      execArgs = "%U";
-    };
-
-    anki = standardApp {
-      pkg = pkgs.anki;
-      platform = "xcb";
-      # QtWebEngine's RhiGpuInfo GPU-vendor probe spins up a Qt Vulkan instance
-      # that dlopens the NVIDIA Vulkan ICD and SIGSEGVs in its constructor;
-      # disableVulkan points the loader at a nonexistent manifest so
-      # QVulkanInstance::create() fails gracefully. OpenGL (GLX/EGL) unaffected.
-      disableVulkan = true;
-      compatibility = {
-        health = "healthy";
-        notes = [
-          "Qt6 + QtWebEngine flashcard app wrapped with nixGL on Fedora KDE Wayland; pinned to XWayland (xcb) like the other Qt desktop apps. Disables Vulkan ICD discovery via VK_DRIVER_FILES after QtWebEngine's RhiGpuInfo vendor probe crashed in the NVIDIA Vulkan ICD on startup. Runtime-validated 2026-07-01: launch + 15s survival, no coredump."
-        ];
-      };
-      desktopName = "Anki (nixGL)";
-      comment = "Spaced-repetition flashcards (nixGL)";
-      categories = [
-        "Education"
-        "Languages"
-      ];
-      icon = "anki";
-      mimeTypes = [
-        "application/x-apkg"
-        "application/x-colpkg"
-        "application/x-ankiaddon"
-      ];
-      execArgs = "%f";
-    };
-
-    tracy = standardApp {
-      pkg = pkgs.tracy;
-      platform = "x11";
-      compatibility = {
-        health = "healthy";
-        notes = [ "XWayland mode is currently the expected stable path." ];
-      };
-      desktopName = "Tracy Profiler (nixGL)";
-      comment = "Real-time frame profiler (nixGL)";
-      categories = [
-        "Development"
-        "Debugger"
-        "Profiling"
-      ];
-      icon = "tracy";
-    };
-    element = standardApp {
-      pkg = pkgs.element-desktop;
-      name = "element-desktop";
-      platform = "wayland";
-      compatibility = {
-        health = "healthy";
-        notes = [ "Electron Wayland launch path is explicitly declared for this host." ];
-      };
-      desktopName = "element-desktop (nixGL)";
-      comment = "element-desktop (nixGL)";
-      categories = [
-        "Network"
-        "InstantMessaging"
-      ];
-      icon = "element-desktop";
-    };
-
-    bluemail = standardApp {
-      pkg = pkgs.bluemail;
-      repairProfile = "xwayland-safe";
-      disableVulkan = true;
-      disableChromiumVulkan = true;
-      compatibility = {
-        health = "healthy";
-        notes = [
-          "Electron email client wrapped with nixGL; pinned to XWayland with NVIDIA Vulkan guard."
-        ];
-      };
-      desktopName = "BlueMail (nixGL)";
-      comment = "Cross platform email and calendar app, with AI features and a modern design";
-      categories = [
-        "Office"
-        "Network"
-        "Email"
-      ];
-      icon = "bluemail";
-      mimeTypes = [
-        "x-scheme-handler/me.blueone.linux"
-        "x-scheme-handler/mailto"
-        "x-scheme-handler/bluemail-notif"
-      ];
-      execArgs = "%U";
-    };
-
-    telegram = standardApp {
-      pkg = pkgs.telegram-desktop;
-      name = "org.telegram.desktop";
-      binary = "Telegram";
-      extraEnv = {
-        QT_QPA_PLATFORM = "xcb";
-        QTWEBENGINE_DISABLE_SANDBOX = "1";
-        WEBKIT_DISABLE_DMABUF_RENDERER = "1";
-      };
-      compatibility = {
-        health = "suspected";
-        notes = [
-          "Official tdesktop from nixpkgs; replaced AyuGram 2026-07-18. Keeps the env pinning AyuGram used (shared codebase): XWayland + WebKit without DMABUF to reduce surfaceless EGL aborts."
-          "Autostarts at login (tray via -startintray) through the autostart entry in modules/desktop-entries.nix."
-        ];
-      };
-      aliases = [
-        "Telegram"
-        "telegram"
-        "telegram-desktop"
-      ];
-      desktopName = "Telegram Desktop";
-      comment = "Telegram Desktop (nixGL)";
-      categories = [
-        "Network"
-        "InstantMessaging"
-      ];
-      icon = "org.telegram.desktop";
-      mimeTypes = [
-        "x-scheme-handler/tg"
-        "x-scheme-handler/tonsite"
-      ];
-      execArgs = "-- %u";
-      dbusService = "org.telegram.desktop.service";
-    };
-  };
-
-in
-let
-  enabledCatalogApps = pkgs.lib.filterAttrs (_: app: app.enable) apps;
-  exportedElectronRepairProfiles = electronRepairProfiles;
-  mergeRenderedApps = renderedApps: pkgs.lib.foldl' (acc: value: acc // value) { } renderedApps;
-  renderedCatalogApps = mergeRenderedApps (
-    pkgs.lib.mapAttrsToList (catalogId: value: value.render catalogId) apps
-  );
-  requestedAppIds =
-    if enabledApps == null then builtins.attrNames enabledCatalogApps else enabledApps;
-  selectedAppDefs = pkgs.lib.filterAttrs (name: _: pkgs.lib.elem name requestedAppIds) apps;
-  selectedApps = mergeRenderedApps (
-    pkgs.lib.mapAttrsToList (catalogId: value: value.render catalogId) selectedAppDefs
-  );
 in
 {
-  enabledApps = builtins.attrNames selectedApps;
-  electronRepairProfiles = exportedElectronRepairProfiles;
-  compatibilityPolicies = pkgs.lib.mapAttrs (_: app: app.compatibilityPolicy) renderedCatalogApps;
-  appInventory = pkgs.lib.mapAttrs (_: app: app.inventory) renderedCatalogApps;
-  packages = pkgs.lib.filter (pkg: pkg != null) (
-    pkgs.lib.mapAttrsToList (_: app: app.package) selectedApps
-  );
-  shellAliases = pkgs.lib.foldl' (acc: app: acc // app.shellAliases) { } (
-    pkgs.lib.attrValues selectedApps
-  );
-  binScripts = pkgs.lib.foldl' (acc: app: acc // app.binScripts) { } (
-    pkgs.lib.attrValues selectedApps
-  );
-  desktopEntries = pkgs.lib.listToAttrs (
-    pkgs.lib.mapAttrsToList (_: app: {
-      name = app.desktopId;
-      value = app.desktopEntry;
-    }) selectedApps
-  );
-  mimeAssociations = pkgs.lib.foldl' (acc: app: acc // app.mimeAssoc) { } (
-    pkgs.lib.attrValues selectedApps
-  );
+  inherit
+    standardApp
+    customApp
+    electronProfiledApp
+    electronRepairProfiles
+    ;
+
+  # Aggregate an apps catalog into the final output attrset consumed by
+  # modules/nixgl-runtime.nix.
+  buildCatalog =
+    {
+      apps,
+      enabledApps ? null,
+    }:
+    let
+      enabledCatalogApps = pkgs.lib.filterAttrs (_: app: app.enable) apps;
+      exportedElectronRepairProfiles = electronRepairProfiles;
+      mergeRenderedApps = renderedApps: pkgs.lib.foldl' (acc: value: acc // value) { } renderedApps;
+      renderedCatalogApps = mergeRenderedApps (
+        pkgs.lib.mapAttrsToList (catalogId: value: value.render catalogId) apps
+      );
+      requestedAppIds =
+        if enabledApps == null then builtins.attrNames enabledCatalogApps else enabledApps;
+      selectedAppDefs = pkgs.lib.filterAttrs (name: _: pkgs.lib.elem name requestedAppIds) apps;
+      selectedApps = mergeRenderedApps (
+        pkgs.lib.mapAttrsToList (catalogId: value: value.render catalogId) selectedAppDefs
+      );
+    in
+    {
+      enabledApps = builtins.attrNames selectedApps;
+      electronRepairProfiles = exportedElectronRepairProfiles;
+      compatibilityPolicies = pkgs.lib.mapAttrs (_: app: app.compatibilityPolicy) renderedCatalogApps;
+      appInventory = pkgs.lib.mapAttrs (_: app: app.inventory) renderedCatalogApps;
+      packages = pkgs.lib.filter (pkg: pkg != null) (
+        pkgs.lib.mapAttrsToList (_: app: app.package) selectedApps
+      );
+      shellAliases = pkgs.lib.foldl' (acc: app: acc // app.shellAliases) { } (
+        pkgs.lib.attrValues selectedApps
+      );
+      binScripts = pkgs.lib.foldl' (acc: app: acc // app.binScripts) { } (
+        pkgs.lib.attrValues selectedApps
+      );
+      desktopEntries = pkgs.lib.listToAttrs (
+        pkgs.lib.mapAttrsToList (_: app: {
+          name = app.desktopId;
+          value = app.desktopEntry;
+        }) selectedApps
+      );
+      mimeAssociations = pkgs.lib.foldl' (acc: app: acc // app.mimeAssoc) { } (
+        pkgs.lib.attrValues selectedApps
+      );
+    };
 }

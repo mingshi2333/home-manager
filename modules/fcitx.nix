@@ -7,7 +7,7 @@ let
   # Installed into the profile (so it exists at
   # ~/.nix-profile/etc/gtk-3.0/immodules.cache) for *per-app* consumption by
   # nix-packaged GTK3 apps that need fcitx (see zotero's extraEnv in
-  # nixgl-apps.nix). It must NOT be exported session-wide via
+  # apps/zotero.nix). It must NOT be exported session-wide via
   # GTK_IM_MODULE_FILE: GTK2 also honors that variable, and host GTK2 apps
   # (e.g. Pinta via mono/gtk-sharp2) then dlopen the GTK3-built im-fcitx5.so —
   # 'FcitxIMContext class size smaller than GtkIMContext' + buffer overflow +

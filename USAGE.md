@@ -53,10 +53,12 @@ than three days, runs `nix-collect-garbage`, and finishes with `nix-store --opti
 
 ## Adding Applications
 
-Add regular nixGL GUI apps to `nixgl-apps.nix`:
+Add regular nixGL GUI apps by creating `apps/<name>.nix`:
 
 ```nix
-myapp = standardApp {
+{ pkgs, standardApp, ... }:
+
+standardApp {
   pkg = pkgs.myapp;
   platform = "wayland";
   categories = [ "Utility" ];

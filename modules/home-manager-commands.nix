@@ -94,6 +94,19 @@ in
     config.local.nixgl.binScripts
     // commandScripts
     // {
+      ".zshenv".text = ''
+        if [[ -o interactive ]] && [[ -x "$HOME/.nix-profile/bin/mamba" ]]; then
+          mamba() {
+            local _mamba_real="$HOME/.nix-profile/bin/mamba"
+            if [[ "''${1-}" == "shell" && "''${2-}" == "hook" ]]; then
+              "$_mamba_real" "$@" | sed -E "s#\"[^\"]*/\\.mamba-wrapped\"#\"$_mamba_real\"#g"
+            else
+              "$_mamba_real" "$@"
+            fi
+          }
+        fi
+      '';
+
       ".zsh_aliases".text =
         let
           escapeAliasValue = v: builtins.replaceStrings [ "'" ] [ "'\\''" ] v;
@@ -110,7 +123,7 @@ in
 
       ".config/home-manager/zsh-extra.sh".text = ''
         if [ -n "$ZSH_VERSION" ]; then
-          path=(/usr/local/bin /usr/bin /usr/local/sbin /usr/sbin ''${HOME}/.cache/.bun/bin ''${path})
+          path=(''${HOME}/.local/bin /usr/local/bin /usr/bin /usr/local/sbin /usr/sbin ''${HOME}/.cache/.bun/bin ''${path})
           path=(''${path:#''${HOME}/.nix-profile/bin} ''${path:#/nix/var/nix/profiles/default/bin})
           path+=("''${HOME}/.nix-profile/bin" /nix/var/nix/profiles/default/bin)
           typeset -U path

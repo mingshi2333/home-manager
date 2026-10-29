@@ -105,6 +105,26 @@ Home Manager owns the generated desktop entries, MIME associations, wrapper scri
 and KDE cache refresh hooks. The active modules refresh the desktop database and KDE
 service cache on activation, so normal changes should only require `hms`.
 
+MIME preferences have two owners with separate files: `modules/desktop-mime.nix`
+publishes HM's read-only defaults under the Nix profile's
+`share/applications/mimeapps.list`, while `~/.config/mimeapps.list` remains a
+writable user preference file. On first activation (or migration from HM's old
+symlink), it is seeded from the generated defaults only if absent. Existing
+files, foreign symlinks and subsequent GUI edits are never overwritten by this
+module, even when reverting its defaults. New handlers can fall back through
+`XDG_DATA_DIRS`; explicit user choices and Fedora's config-directory policies
+take precedence. Changing a fallback in Nix does not reset a user's existing
+choice: change that choice in KDE or with `xdg-mime` instead.
+Generations from before this migration still manage read-only MIME symlinks and
+may report a file conflict if you roll back to them; they cannot inherit the new
+ownership policy retroactively.
+
+`checks.x86_64-linux.hmu-regressions` builds and executes the real nixGL wrapper,
+checks safe MIME initialization, and verifies default lookup and GUI-writable
+overrides with isolated XDG directories. CI builds this check explicitly. This
+catches dependency regressions without downgrading nixpkgs or allowing insecure
+packages; it cannot guarantee compatibility with every future upstream update.
+
 Bitwarden auto-type is managed in `modules/bitwarden-autotype.nix`. It installs
 `rbw`, plain `rofi-rbw`, `fuzzel`, `wl-clipboard`, `xdotool`, `ydotool`, and `pinentry-qt`;
 plain `rofi-rbw` is intentional because the Wayland wrapper forces `wtype` while

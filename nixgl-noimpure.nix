@@ -17,7 +17,7 @@
   stdenv,
   writeTextFile,
   shellcheck,
-  pcre,
+  pcre2,
   runCommand,
   linuxPackages,
   fetchurl,
@@ -51,8 +51,8 @@ let
       checkPhase = ''
         ${shellcheck}/bin/shellcheck "$out/bin/${name}"
 
-        # Check that all the files listed in the output binary exists
-        for i in $(${pcre}/bin/pcregrep  -o0 '/nix/store/.*?/[^ ":]+' $out/bin/${name})
+        # PCRE1 is EOL and removed from nixpkgs; keep validating references with PCRE2.
+        for i in $(${pcre2}/bin/pcre2grep -o0 '/nix/store/.*?/[^ ":]+' $out/bin/${name})
         do
           ls $i > /dev/null || (echo "File $i, referenced in $out/bin/${name} does not exists."; exit -1)
         done

@@ -17,6 +17,8 @@ jobs:
       # Builds checks.x86_64-linux.{source-boundaries,karing-boundary}; do NOT
       # add --no-build or the check derivations are never actually run.
       - run: nix flake check
+      # Keep the nixGL build and writable MIME preference checks as required gates.
+      - run: nix build --no-link .#checks.x86_64-linux.hmu-regressions
       - run: bash -n tests/*.sh ops/hms-refresh.sh
       # .shellcheckrc (disable=SC2016) keeps the default severity green.
       - run: nix run nixpkgs#shellcheck -- tests/*.sh ops/hms-refresh.sh

@@ -155,6 +155,10 @@
       # The remaining eval/build tests run via `nix run .#test` (tests/ci.sh),
       # while the live-desktop tests stay manual.
       checks.${system} = {
+        hmu-regressions = import ./tests/hmu-regressions.nix {
+          inherit pkgs;
+          home = self.homeConfigurations.${username};
+        };
         # Build Koodo and exercise both native addons with the selected Electron.
         # RUN_AS_NODE keeps this check headless and the database stays in memory.
         koodo-reader-electron-compat = pkgs.runCommand "check-koodo-reader-electron-compat" { } ''

@@ -1,5 +1,5 @@
 {
-  "version": "615.71.09",
-  "hash": "sha256-zc7tIrvrYSSNGm3qvCWWZz46ZQFpjucayNL9wo87cP4=",
-  "procVersion": "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  615.71.09  Release Build  (root@mios-pc)  Wednesday, September 23, 2026 AM12:55:27 MSK\nGCC version:  gcc version 16.2.1 20260819 (Red Hat 16.2.1-2) (GCC)"
+  "version": "620.70.10",
+  "hash": "sha256-u7d2/QQMklBK+d/ShvH3xNylB0DOG2AEKYW3JRoJkVQ=",
+  "procVersion": "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  620.70.10  Release Build  (root@mios-pc)  Wednesday, November 25, 2026 AM04:46:04 +03\nGCC version:  gcc version 16.2.1 20261029 (Red Hat 16.2.1-3) (GCC) "
 }

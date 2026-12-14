@@ -34,19 +34,43 @@ hmgc
 
 ## What The Aliases Do
 
-`hms` changes into `~/.config/home-manager`, refreshes managed local metadata when
-needed, and runs:
+`hms` changes into `~/.config/home-manager` and applies the current lock file and
+source pins. It does not fetch new versions or rewrite metadata. It runs:
 
 ```bash
 nix run .#home-manager -- switch --flake .
 ```
 
-`hmu` runs `nix flake update` before the same switch path.
+`hmu` updates the flake inputs, refreshes NVIDIA driver metadata, and then switches.
+Use it deliberately when you want new versions.
+
+For a safe preview of local configuration changes, use `hms -n`. `hmu` does not
+accept options and rejects `-n`/`--dry-run` before any update runs.
+
+For a Fedora NVIDIA driver upgrade, refresh the matching driver metadata:
+
+```bash
+nix run .#update
+git diff
+hms
+```
+
+The refresher never switches, does not rewrite unchanged source pins, and
+preserves the old pin if downloading or validation fails. Zotero's official
+bundle is pinned separately in `sources/zotero.nix` and is not automatically
+updated by this command.
+
+NVIDIA downloads track the running kernel module's exact version. If the desktop
+`XFree86` URL returns HTTP 404, the refresher uses NVIDIA's official data center
+(`tesla`) channel. nixGL supports both URLs with the pinned hash, so CUDA-repository
+driver releases can use matching libraries without substituting an older driver.
 
 `hmr` uses the flake-locked Home Manager package to roll back the previous generation.
 
-`hmb` builds the local flake from `~/Desktop/home-manager/build/manual` and leaves
-the `result` link there.
+`hmb` builds the local flake from `${XDG_STATE_HOME:-~/.local/state}/home-manager/build/manual`
+and leaves the `result` link there. It never creates a desktop folder.
+The old successful link survives a failed build. A regular file named `result`
+is preserved and reported as a conflict instead of being deleted.
 
 `hmgc` removes old user profile generations, expires Home Manager generations older
 than three days, runs `nix-collect-garbage`, and finishes with `nix-store --optimise`.
@@ -73,6 +97,28 @@ or `null` to omit `Path=`.
 
 Put custom package expressions under `packages/` and keep their source metadata under
 `sources/`.
+
+For an Electron app, add `toolkit = "electron";` (repair profiles already do this).
+For a Qt app that explicitly uses native Wayland, add `toolkit = "qt";`. Other
+Wayland applications do not receive Electron-specific arguments.
+
+To choose a smaller catalog, set `local.nixgl.appSelection` in the host module
+using filenames without `.nix`, for example `[ "anki" "zotero" ]`.
+The default `null` retains the current catalog; no apps are removed by this change.
+
+## Validation Before Applying
+
+```bash
+nix run .#test -- --eval-only # quick config checks, no full home build or switch
+nix run .#test               # all sandboxed checks and full home build, no switch
+hms -n                      # preview activation
+hms                         # apply the verified local configuration
+```
+
+Tests share a single configuration snapshot and never run garbage collection.
+They do not launch GUI apps or touch the password-manager account file.
+Desktop refresh preserves user-created launchers and foreign symlinks; a reported
+conflict means your local launcher still takes priority, not that it was deleted.
 
 ## Bitwarden Auto-Type
 
@@ -138,6 +184,12 @@ Ctrl + Alt + Shift + B -> xdotool fallback for XWayland/X11 apps
 
 ## Troubleshooting
 
+If `hmu` updates the lock file but the build fails, do not update the inputs
+again to diagnose it. Look for the first failed package, not the later
+`home-manager-generation` dependency error. Pass the failing `.drv` path from
+the error to `nix log` to read its build output. After fixing the package,
+`hms -n` builds and previews the same locked configuration; `hms` applies it.
+
 If a switch fails, build the activation package first:
 
 ```bash
@@ -161,13 +213,15 @@ journalctl --user -xe
 
 Repository tests and manual diagnostics should keep generated logs and `result`
 links outside `~/.config/home-manager`. By default, the helper scripts use the XDG
-desktop directory under `home-manager/`.
+state directory under `home-manager/` (`~/.local/state/home-manager` when
+`XDG_STATE_HOME` is unset). Relative XDG paths are ignored. Session diagnostics
+use this same hidden directory; no default helper writes to the desktop.
 
 For a manual Home Manager build that leaves a browsable `result` link:
 
 ```bash
-mkdir -p "$(xdg-user-dir DESKTOP)/home-manager/build/manual"
-cd "$(xdg-user-dir DESKTOP)/home-manager/build/manual"
+mkdir -p "${XDG_STATE_HOME:-$HOME/.local/state}/home-manager/build/manual"
+cd "${XDG_STATE_HOME:-$HOME/.local/state}/home-manager/build/manual"
 nix run ~/.config/home-manager#home-manager -- build --flake ~/.config/home-manager
 ```
 

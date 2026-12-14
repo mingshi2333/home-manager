@@ -1,12 +1,12 @@
 {
-  config,
   pkgs,
   lib,
   ...
 }:
 
-{
-  home.activation.restartPlasma = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+let
+  restartPlasma = pkgs.writeShellScript "hm-restart-plasma" ''
+    set -euo pipefail
     LOG="$HOME/.cache/hm-restart-plasma.log"
     mkdir -p "$(dirname "$LOG")"
 
@@ -78,5 +78,12 @@
     else
       date +"[%F %T] plasmashell not running, skip" >> "$LOG"
     fi
+  '';
+in
+{
+  # Keep early exits inside the helper process, never the activation script.
+  # Home Manager's run function also suppresses all helper effects in dry runs.
+  home.activation.restartPlasma = lib.hm.dag.entryAfter [ "refreshDesktopDatabase" ] ''
+    run ${restartPlasma}
   '';
 }

@@ -9,10 +9,12 @@ let
     selector=fuzzel
     clipboarder=wl-copy
     typer=ydotool
-    typing-start-delay=0.5
+    typing-start-delay=1
     typing-key-delay=20
     clear-after=20
   '';
+
+  rofiRbwXwaylandCommand = "rofi-rbw --typer xdotool --selector fuzzel --clipboarder wl-copy --typing-start-delay 1 --typing-key-delay 10";
 
   rofiRbwMenu = pkgs.writeShellScript "rofi-rbw-menu" ''
     set -euo pipefail
@@ -52,7 +54,7 @@ let
         exec rofi-rbw --target totp
         ;;
       "X11 Login - fallback")
-        exec rofi-rbw --typer xdotool --selector fuzzel --clipboarder wl-copy --typing-start-delay 0.3 --typing-key-delay 10
+        exec ${rofiRbwXwaylandCommand}
         ;;
     esac
   '';
@@ -64,7 +66,7 @@ let
     Name=Bitwarden Auto-Type Menu
     GenericName=Bitwarden Auto-Type Menu
     Comment=Choose a Bitwarden auto-type action
-    Exec=${rofiRbwMenu}
+    Exec=${config.home.homeDirectory}/.local/bin/rofi-rbw-menu
     Terminal=false
     Categories=Utility;Security;
     NoDisplay=true
@@ -79,7 +81,7 @@ let
     Name=Bitwarden Auto-Type XWayland
     GenericName=Bitwarden Auto-Type XWayland
     Comment=Open rofi-rbw for XWayland/X11 auto-type
-    Exec=rofi-rbw --typer xdotool --selector fuzzel --clipboarder wl-copy --typing-start-delay 0.3 --typing-key-delay 10
+    Exec=${rofiRbwXwaylandCommand}
     Terminal=false
     Categories=Utility;Security;
     NoDisplay=true
@@ -105,6 +107,10 @@ let
   rofiRbwDesktopFile = pkgs.writeText "rofi-rbw-autotype.desktop" rofiRbwDesktopEntry;
   rofiRbwXwaylandDesktopFile = pkgs.writeText "rofi-rbw-autotype-xwayland.desktop" rofiRbwXwaylandDesktopEntry;
   rofiRbwTotpDesktopFile = pkgs.writeText "rofi-rbw-autotype-totp.desktop" rofiRbwTotpDesktopEntry;
+  shortcutDependencies = [
+    "installPackages"
+    "linkGeneration"
+  ];
 in
 
 {
@@ -117,6 +123,9 @@ in
     ydotool
     pinentry-qt
   ];
+
+  # KWin caches the desktop Exec command across Home Manager generations.
+  home.file.".local/bin/rofi-rbw-menu".source = rofiRbwMenu;
 
   xdg.configFile."rofi-rbw.rc".text = rofiRbwConfig;
   # rbw/config.json holds the account email and self-hosted server URL, so it
@@ -146,7 +155,11 @@ in
     Install.WantedBy = [ "default.target" ];
   };
 
-  home.activation.configureRofiRbwShortcut = config.lib.dag.entryAfter [ "installPackages" ] ''
+  home.activation.configureRofiRbwShortcut = config.lib.dag.entryAfter shortcutDependencies ''
+    # Activation strips the session PATH. Use Fedora's KDE tools to match KWin.
+    rofiRbwSavedPath=$PATH
+    export PATH="$PATH:/usr/bin"
+
     $DRY_RUN_CMD mkdir -p "$HOME/.local/share/applications"
     $DRY_RUN_CMD rm -f "$HOME/.local/share/applications/rofi-rbw-autotype.desktop"
     $DRY_RUN_CMD install -m 0644 \
@@ -161,37 +174,28 @@ in
       "${rofiRbwTotpDesktopFile}" \
       "$HOME/.local/share/applications/rofi-rbw-autotype-totp.desktop"
 
-    if command -v kwriteconfig6 >/dev/null 2>&1; then
-      $DRY_RUN_CMD kwriteconfig6 \
-        --file "$HOME/.config/kglobalshortcutsrc" \
-        --group services \
-        --group rofi-rbw-autotype.desktop \
-        --key _launch \
-        "Ctrl+Alt+B,none,Bitwarden Auto-Type"
-
-      $DRY_RUN_CMD kwriteconfig6 \
-        --file "$HOME/.config/kglobalshortcutsrc" \
-        --group services \
-        --group rofi-rbw-autotype-xwayland.desktop \
-        --key _launch \
-        "Ctrl+Alt+Shift+B,none,Bitwarden Auto-Type XWayland"
-
-      $DRY_RUN_CMD kwriteconfig6 \
-        --file "$HOME/.config/kglobalshortcutsrc" \
-        --group services \
-        --group rofi-rbw-autotype-totp.desktop \
-        --key _launch \
-        "Ctrl+Alt+O,none,Bitwarden Auto-Type Same-Page TOTP"
-    fi
-
     if [ -z "''${DRY_RUN_CMD:-}" ]; then
       if command -v kbuildsycoca6 >/dev/null 2>&1; then
-        kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+        kbuildsycoca6 --noincremental >/dev/null
       fi
 
-      systemctl --user restart plasma-kglobalaccel.service >/dev/null 2>&1 || true
+      if command -v busctl >/dev/null 2>&1 &&
+        busctl --user --auto-start=no introspect org.kde.kglobalaccel /kglobalaccel >/dev/null 2>&1; then
+        # KGlobalAccel may live inside KWin. Drop only our cached desktop
+        # components so registration loads their current Exec commands.
+        for component in \
+          rofi_rbw_autotype_desktop \
+          rofi_rbw_autotype_xwayland_desktop \
+          rofi_rbw_autotype_totp_desktop; do
+          if busctl --user introspect org.kde.kglobalaccel "/component/$component" >/dev/null 2>&1; then
+            busctl --user call \
+              org.kde.kglobalaccel \
+              "/component/$component" \
+              org.kde.kglobalaccel.Component \
+              cleanUp >/dev/null
+          fi
+        done
 
-      if command -v busctl >/dev/null 2>&1; then
         busctl --user call \
           org.kde.kglobalaccel \
           /kglobalaccel \
@@ -202,7 +206,7 @@ in
           rofi-rbw-autotype.desktop \
           _launch \
           "Bitwarden Auto-Type" \
-          "Bitwarden Auto-Type" >/dev/null 2>&1 || true
+          "Bitwarden Auto-Type" >/dev/null
 
         busctl --user call \
           org.kde.kglobalaccel \
@@ -214,7 +218,7 @@ in
           rofi-rbw-autotype-xwayland.desktop \
           _launch \
           "Bitwarden Auto-Type XWayland" \
-          "Bitwarden Auto-Type XWayland" >/dev/null 2>&1 || true
+          "Bitwarden Auto-Type XWayland" >/dev/null
 
         busctl --user call \
           org.kde.kglobalaccel \
@@ -226,7 +230,7 @@ in
           rofi-rbw-autotype-totp.desktop \
           _launch \
           "Bitwarden Auto-Type Same-Page TOTP" \
-          "Bitwarden Auto-Type Same-Page TOTP" >/dev/null 2>&1 || true
+          "Bitwarden Auto-Type Same-Page TOTP" >/dev/null
 
         busctl --user call \
           org.kde.kglobalaccel \
@@ -241,7 +245,7 @@ in
           "Bitwarden Auto-Type" \
           1 \
           201326658 \
-          0 >/dev/null 2>&1 || true
+          0 >/dev/null
 
         busctl --user call \
           org.kde.kglobalaccel \
@@ -256,7 +260,7 @@ in
           "Bitwarden Auto-Type XWayland" \
           1 \
           234881090 \
-          0 >/dev/null 2>&1 || true
+          0 >/dev/null
 
         busctl --user call \
           org.kde.kglobalaccel \
@@ -271,8 +275,11 @@ in
           "Bitwarden Auto-Type Same-Page TOTP" \
           1 \
           201326671 \
-          4 >/dev/null 2>&1 || true
+          4 >/dev/null
       fi
     fi
+
+    export PATH="$rofiRbwSavedPath"
+    unset rofiRbwSavedPath
   '';
 }

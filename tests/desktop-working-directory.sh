@@ -4,39 +4,15 @@ set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 
-eval_raw() {
-  local attr=$1
-
-  (
-    cd "$repo_root"
-    nix --extra-experimental-features 'nix-command flakes dynamic-derivations' \
-      eval ".#homeConfigurations.mingshi.config.${attr}" --raw
-  )
-}
-
-eval_json() {
-  local attr=$1
-
-  (
-    cd "$repo_root"
-    nix --extra-experimental-features 'nix-command flakes dynamic-derivations' \
-      eval ".#homeConfigurations.mingshi.config.${attr}" --json
-  )
-}
-
-download_dir=$(eval_raw 'xdg.userDirs.download')
+# shellcheck source=tests/config-eval-lib.sh
+source "$repo_root/tests/config-eval-lib.sh"
+download_dir=$(hm_config_raw .desktop.downloadDirectory)
 expected_working_dir="${download_dir}/nix"
-nixgl_entries_json=$(eval_json 'local.nixgl.desktopEntries')
-wps_writer_path=$(eval_raw 'local.wps.desktopEntries."wps-office-wps".settings.Path')
+nixgl_entries_json=$(hm_config_json .nixgl.desktopEntries)
 
 if ! jq -e --arg path "$expected_working_dir" \
   'to_entries | all(.value.settings.Path == $path)' \
   <<<"$nixgl_entries_json" >/dev/null; then
   echo "expected every nixGL desktop entry to default Path to ${expected_working_dir}" >&2
-  exit 1
-fi
-
-if [[ "$wps_writer_path" != "$expected_working_dir" ]]; then
-  echo "expected WPS desktop entry Path to be ${expected_working_dir}, got ${wps_writer_path}" >&2
   exit 1
 fi

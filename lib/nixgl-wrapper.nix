@@ -15,14 +15,13 @@ let
   system = pkgs.stdenv.hostPlatform.system;
 
   compatibilityScope = "fedora-kde-wayland";
-  defaultWorkingDirectory = "${
-    config.xdg.userDirs.download or "${config.home.homeDirectory}/Downloads"
-  }/nix";
+  defaultWorkingDirectory = (import ./desktop-defaults.nix { inherit config; }).workingDirectory;
 
   normalizeCompatibilityMeta =
     name: compatibility:
     let
       allowedHealthStates = [
+        "unknown"
         "healthy"
         "affected"
         "suspected"
@@ -42,6 +41,7 @@ let
   mkCompatibilityPolicy =
     {
       platform,
+      toolkit ? "generic",
       extraEnv ? { },
       extraFlags ? [ ],
       meta,
@@ -51,6 +51,7 @@ let
     {
       inherit
         platform
+        toolkit
         extraEnv
         extraFlags
         source
@@ -77,6 +78,7 @@ let
       extraEnv = compatibilityPolicy.extraEnv;
       extraFlags = compatibilityPolicy.extraFlags;
       source = compatibilityPolicy.source;
+      toolkit = compatibilityPolicy.toolkit;
     }
     // profileMeta;
 
@@ -122,6 +124,7 @@ let
       name,
       binary ? null,
       platform ? "xcb",
+      toolkit ? "generic",
       extraFlags ? [ ],
       extraEnv ? { },
       aliases ? [ ],
@@ -134,9 +137,16 @@ let
       bin = if binary != null then binary else (pkg.meta.mainProgram or name);
       isWayland = platform == "wayland";
       platformEnv =
-        if isWayland then { ELECTRON_OZONE_PLATFORM_HINT = "wayland"; } else { QT_QPA_PLATFORM = "xcb"; };
+        if !isWayland then
+          { QT_QPA_PLATFORM = "xcb"; }
+        else if toolkit == "electron" then
+          { ELECTRON_OZONE_PLATFORM_HINT = "wayland"; }
+        else if toolkit == "qt" then
+          { QT_QPA_PLATFORM = "wayland"; }
+        else
+          { };
       waylandFlags =
-        if isWayland then
+        if isWayland && toolkit == "electron" then
           [
             "--ozone-platform-hint=wayland"
             "--enable-wayland-ime"
@@ -207,7 +217,11 @@ let
         fi
         makeWrapper ${nixGLBin} $out/bin/${name} \
           --add-flags ${pkg}/bin/${bin} \
-          ${pkgs.lib.concatMapStringsSep " \\\n      " (f: "--add-flags \"${f}\"") allFlags} \
+          ${
+            pkgs.lib.concatMapStringsSep " \\\n      " (
+              f: "--add-flags ${pkgs.lib.escapeShellArg (pkgs.lib.escapeShellArg f)}"
+            ) allFlags
+          } \
           --prefix PATH : ${
             pkgs.lib.makeBinPath [
               pkgs.xdg-utils
@@ -218,7 +232,15 @@ let
           } \
           --prefix LD_LIBRARY_PATH : ${pkgs.fcitx5-gtk}/lib \
           ${pkgs.lib.concatStringsSep " \\\n      " (
-            pkgs.lib.mapAttrsToList (k: v: "--set ${k} ${v}") allEnv
+            pkgs.lib.mapAttrsToList (
+              k: v:
+              "--set ${
+                pkgs.lib.escapeShellArgs [
+                  k
+                  v
+                ]
+              }"
+            ) allEnv
           )}
         ${pkgs.lib.concatMapStringsSep "\n      " (a: "ln -s $out/bin/${name} $out/bin/${a}") aliases}
       '';
@@ -230,6 +252,7 @@ let
       name,
       binary ? null,
       platform ? "xcb",
+      toolkit ? "generic",
       extraFlags ? [ ],
       extraEnv ? { },
       aliases ? [ ],
@@ -253,6 +276,7 @@ let
           name
           binary
           platform
+          toolkit
           extraFlags
           extraEnv
           aliases
@@ -265,11 +289,32 @@ let
       execPath = "${wrapped}/bin/${name}";
       allNames = [ name ] ++ aliases;
       compatibilityPolicy = mkCompatibilityPolicy {
-        inherit platform extraEnv extraFlags;
+        inherit
+          platform
+          toolkit
+          extraEnv
+          extraFlags
+          ;
         meta = compatibilityMeta;
         inherit profileMeta;
       };
     in
+    assert pkgs.lib.assertMsg (builtins.elem platform [
+      "xcb"
+      "x11"
+      "wayland"
+    ]) "Invalid platform '${platform}' for ${name}";
+    assert pkgs.lib.assertMsg (builtins.elem toolkit [
+      "generic"
+      "qt"
+      "electron"
+    ]) "Invalid toolkit '${toolkit}' for ${name}";
+    assert pkgs.lib.assertMsg (builtins.all (
+      n: builtins.match "[A-Za-z0-9][A-Za-z0-9._+-]*" n != null
+    ) allNames) "Invalid launcher name or alias for ${name}";
+    assert pkgs.lib.assertMsg (
+      builtins.length allNames == builtins.length (pkgs.lib.unique allNames)
+    ) "Duplicate aliases within app ${name}";
     {
       package = wrapped;
       exec = execPath;
@@ -418,6 +463,7 @@ let
           icon
           ;
         platform = mergedPlatform;
+        toolkit = args.toolkit or (if repairProfile != null then "electron" else "generic");
         extraEnv = mergedEnv;
         extraFlags = mergedFlags;
       }
@@ -494,8 +540,7 @@ let
     }:
     {
       inherit enable;
-      render =
-        catalogId: (mkStandardNixGLApp catalogId (builtins.removeAttrs args [ "enable" ])).render catalogId;
+      render = catalogId: (mkStandardNixGLApp catalogId args).render catalogId;
     };
 
   customApp =
@@ -505,8 +550,7 @@ let
     }:
     {
       inherit enable;
-      render =
-        catalogId: (mkCustomApp catalogId (builtins.removeAttrs args [ "enable" ])).render catalogId;
+      render = catalogId: (mkCustomApp catalogId args).render catalogId;
     };
 
   electronProfiledApp =
@@ -557,6 +601,7 @@ let
                     comment =
                       if isDefault then profileBaseArgs.comment else "${profileBaseArgs.comment} (${profileLabel})";
                     platform = profileDef.platform;
+                    toolkit = "electron";
                     extraEnv = profileDef.extraEnv // (profileBaseArgs.extraEnv or { });
                     extraFlags = profileDef.extraFlags ++ (profileBaseArgs.extraFlags or [ ]);
                     profileMeta = mkProfileMeta {
@@ -595,39 +640,56 @@ in
     let
       enabledCatalogApps = pkgs.lib.filterAttrs (_: app: app.enable) apps;
       exportedElectronRepairProfiles = electronRepairProfiles;
-      mergeRenderedApps = renderedApps: pkgs.lib.foldl' (acc: value: acc // value) { } renderedApps;
-      renderedCatalogApps = mergeRenderedApps (
-        pkgs.lib.mapAttrsToList (catalogId: value: value.render catalogId) apps
-      );
+      mergeUnique =
+        context: values:
+        pkgs.lib.foldl' (
+          acc: value:
+          let
+            duplicates = pkgs.lib.intersectLists (builtins.attrNames acc) (builtins.attrNames value);
+          in
+          if duplicates != [ ] then
+            throw "Duplicate ${context} in app catalog: ${pkgs.lib.concatStringsSep ", " duplicates}"
+          else
+            acc // value
+        ) { } values;
+      mergeRenderedApps = mergeUnique "desktop IDs";
+      # Reuse the same lazy render result for inventory and active launchers.
+      renderedByCatalogId = pkgs.lib.mapAttrs (catalogId: value: value.render catalogId) apps;
+      renderedCatalogApps = mergeRenderedApps (pkgs.lib.attrValues renderedByCatalogId);
       requestedAppIds =
         if enabledApps == null then builtins.attrNames enabledCatalogApps else enabledApps;
-      selectedAppDefs = pkgs.lib.filterAttrs (name: _: pkgs.lib.elem name requestedAppIds) apps;
+      unknownAppIds = pkgs.lib.subtractLists (builtins.attrNames apps) requestedAppIds;
       selectedApps = mergeRenderedApps (
-        pkgs.lib.mapAttrsToList (catalogId: value: value.render catalogId) selectedAppDefs
+        pkgs.lib.attrValues (
+          pkgs.lib.filterAttrs (name: _: pkgs.lib.elem name requestedAppIds) renderedByCatalogId
+        )
       );
     in
-    {
-      enabledApps = builtins.attrNames selectedApps;
-      electronRepairProfiles = exportedElectronRepairProfiles;
-      compatibilityPolicies = pkgs.lib.mapAttrs (_: app: app.compatibilityPolicy) renderedCatalogApps;
-      appInventory = pkgs.lib.mapAttrs (_: app: app.inventory) renderedCatalogApps;
-      packages = pkgs.lib.filter (pkg: pkg != null) (
-        pkgs.lib.mapAttrsToList (_: app: app.package) selectedApps
-      );
-      shellAliases = pkgs.lib.foldl' (acc: app: acc // app.shellAliases) { } (
-        pkgs.lib.attrValues selectedApps
-      );
-      binScripts = pkgs.lib.foldl' (acc: app: acc // app.binScripts) { } (
-        pkgs.lib.attrValues selectedApps
-      );
-      desktopEntries = pkgs.lib.listToAttrs (
-        pkgs.lib.mapAttrsToList (_: app: {
-          name = app.desktopId;
-          value = app.desktopEntry;
-        }) selectedApps
-      );
-      mimeAssociations = pkgs.lib.foldl' (acc: app: acc // app.mimeAssoc) { } (
-        pkgs.lib.attrValues selectedApps
-      );
-    };
+    if unknownAppIds != [ ] then
+      throw "Unknown apps in enabledApps: ${pkgs.lib.concatStringsSep ", " unknownAppIds}"
+    else
+      {
+        enabledApps = builtins.attrNames selectedApps;
+        electronRepairProfiles = exportedElectronRepairProfiles;
+        compatibilityPolicies = pkgs.lib.mapAttrs (_: app: app.compatibilityPolicy) renderedCatalogApps;
+        appInventory = pkgs.lib.mapAttrs (_: app: app.inventory) renderedCatalogApps;
+        packages = pkgs.lib.filter (pkg: pkg != null) (
+          pkgs.lib.mapAttrsToList (_: app: app.package) selectedApps
+        );
+        shellAliases = mergeUnique "shell aliases" (
+          map (app: app.shellAliases) (pkgs.lib.attrValues selectedApps)
+        );
+        binScripts = mergeUnique "launcher paths" (
+          map (app: app.binScripts) (pkgs.lib.attrValues selectedApps)
+        );
+        desktopEntries = pkgs.lib.listToAttrs (
+          pkgs.lib.mapAttrsToList (_: app: {
+            name = app.desktopId;
+            value = app.desktopEntry;
+          }) selectedApps
+        );
+        mimeAssociations = pkgs.lib.zipAttrsWith (
+          _: values: pkgs.lib.unique (pkgs.lib.concatLists values)
+        ) (map (app: app.mimeAssoc) (pkgs.lib.attrValues selectedApps));
+      };
 }

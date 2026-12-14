@@ -1,9 +1,5 @@
 { config, pkgs, ... }:
 
-let
-  karing = pkgs.callPackage ../packages/karing.nix { };
-in
-
 {
   home.packages =
     config.local.nixgl.appPackages
@@ -23,7 +19,6 @@ in
       pixi
       vivid
       spotify
-      karing
       config.local.nixgl.package
     ]);
 }

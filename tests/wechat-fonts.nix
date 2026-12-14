@@ -1,18 +1,10 @@
 {
   repoRoot ? ../.,
+  pkgs ? (builtins.getFlake "path:${toString repoRoot}").homeConfigurations.mingshi.pkgs,
+  fontConfig ?
+    (builtins.getFlake "path:${toString repoRoot}")
+    .homeConfigurations.mingshi.config.local.nixgl.compatibilityPolicies.wechat.extraEnv.FONTCONFIG_FILE,
 }:
-
-let
-  flake = builtins.getFlake "path:${toString repoRoot}";
-  home = flake.homeConfigurations.mingshi;
-  pkgs = home.pkgs;
-  policy = home.config.local.nixgl.compatibilityPolicies.wechat;
-  fontConfig =
-    if policy.extraEnv ? FONTCONFIG_FILE then
-      policy.extraEnv.FONTCONFIG_FILE
-    else
-      throw "wechat wrapper does not export a sandbox-visible FONTCONFIG_FILE";
-in
 pkgs.runCommand "wechat-font-fallback-boundary"
   {
     nativeBuildInputs = [ pkgs.fontconfig ];

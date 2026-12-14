@@ -17,6 +17,7 @@ let
   nixGLPackage = nixglPackages.nixGLNvidia;
   nixGLBin = "${nixGLPackage}/bin/nixGLNvidia-${nvidiaVersion}";
   nixglApps = import ../apps {
+    enabledApps = config.local.nixgl.appSelection;
     inherit
       config
       pkgs
@@ -24,15 +25,18 @@ let
       fcitxEnv
       ;
   };
-  dedupApps = (builtins.attrNames nixglApps.desktopEntries) ++ [
-    "ayugram-desktop"
-    "telegram-desktop"
-    "org.telegram.desktop"
-    "telegram"
-  ];
 in
 {
   options.local.nixgl = {
+    appSelection = lib.mkOption {
+      type = types.nullOr (types.listOf types.str);
+      default = null;
+      description = "Catalog file IDs to install (without .nix); null keeps all enabled apps.";
+      example = [
+        "anki"
+        "zotero"
+      ];
+    };
     enabledApps = lib.mkOption {
       type = types.listOf types.str;
       readOnly = true;
@@ -89,10 +93,6 @@ in
       type = types.attrsOf types.anything;
       readOnly = true;
     };
-    dedupApps = lib.mkOption {
-      type = types.listOf types.str;
-      readOnly = true;
-    };
   };
 
   config.local.nixgl = {
@@ -101,7 +101,6 @@ in
       fcitxEnv
       nvidiaVersion
       nvidiaHash
-      dedupApps
       ;
     package = nixGLPackage;
     bin = nixGLBin;

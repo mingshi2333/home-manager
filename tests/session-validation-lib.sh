@@ -7,6 +7,8 @@ sessionValidationRepoRoot=$(cd -- "${sessionValidationLibDir}/.." && pwd)
 sessionValidationFlakeConfig='.#homeConfigurations.mingshi.config'
 sessionValidationAllowedApps=(qq qq-wayland-test qq-auto zotero)
 sessionValidationAllowedLaunchPaths=(shell desktop)
+# shellcheck source=ops/artifact-root.sh
+source "$sessionValidationRepoRoot/ops/artifact-root.sh"
 
 sv_timestamp() {
   date -u +"%Y-%m-%dT%H:%M:%SZ"
@@ -17,17 +19,7 @@ sv_run_id() {
 }
 
 sv_default_output_root() {
-  local desktopDir=""
-
-  if command -v xdg-user-dir >/dev/null 2>&1; then
-    desktopDir=$(xdg-user-dir DESKTOP 2>/dev/null || true)
-  fi
-
-  if [[ -z "$desktopDir" || "$desktopDir" == "$HOME" ]]; then
-    desktopDir="$HOME/Desktop"
-  fi
-
-  printf '%s/home-manager\n' "$desktopDir"
+  hm_artifact_root
 }
 
 sv_default_log_dir() {

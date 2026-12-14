@@ -3,19 +3,14 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-flake_ref='.#homeConfigurations.mingshi.config.local.nixgl'
-
-eval_json() {
-  local attr=$1
-  cd "$repo_root" && nix eval --json "${flake_ref}.${attr}"
-}
-
-enabled_apps_json=$(eval_json enabledApps)
-inventory_json=$(eval_json appInventory)
-policies_json=$(eval_json compatibilityPolicies)
-fcitx_env_json=$(eval_json fcitxEnv)
-electron_profiles_json=$(eval_json electronRepairProfiles)
-session_variables_json=$(cd "$repo_root" && nix eval --json '.#homeConfigurations.mingshi.config.home.sessionVariables')
+# shellcheck source=tests/config-eval-lib.sh
+source "$repo_root/tests/config-eval-lib.sh"
+enabled_apps_json=$(hm_config_json .nixgl.enabledApps)
+inventory_json=$(hm_config_json .nixgl.appInventory)
+policies_json=$(hm_config_json .nixgl.compatibilityPolicies)
+fcitx_env_json=$(hm_config_json .nixgl.fcitxEnv)
+electron_profiles_json=$(hm_config_json .nixgl.electronRepairProfiles)
+session_variables_json=$(hm_config_json .home.sessionVariables)
 
 enabled_count=$(jq 'length' <<<"$enabled_apps_json")
 inventory_count=$(jq 'keys | length' <<<"$inventory_json")
@@ -66,9 +61,25 @@ if [[ "$bluemail_vulkan_driver" != "/run/nonexistent/bluemail-disable-vulkan-dri
   exit 1
 fi
 
+if ! jq -e '.tracy.platform == "x11" and .tracy.extraEnv.XDG_SESSION_TYPE == "x11"' \
+  <<<"$policies_json" >/dev/null; then
+  echo "tracy must select its GLFW X11 backend in the app-local environment" >&2
+  exit 1
+fi
+
+if jq -e 'has("XDG_SESSION_TYPE")' <<<"$session_variables_json" >/dev/null; then
+  echo "Tracy's backend hint must not override the whole desktop session" >&2
+  exit 1
+fi
+
 zotero_platform=$(jq -r '.zotero.platform' <<<"$policies_json")
 if [[ "$zotero_platform" != "x11" ]]; then
   echo "zotero policy did not export expected x11 platform" >&2
+  exit 1
+fi
+
+if [[ $(jq -r '.zotero.extraEnv.MOZ_ENABLE_WAYLAND' <<<"$policies_json") != 0 ]]; then
+  echo "zotero policy must select Gecko's XWayland backend explicitly" >&2
   exit 1
 fi
 

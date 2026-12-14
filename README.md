@@ -34,7 +34,7 @@ hms   # apply current locked configuration; no version updates or metadata refre
 hms -n # preview activation without changing the home environment
 hmu   # update flake inputs, refresh metadata, then switch
 hmr   # roll back the previous Home Manager generation
-hmb   # build into the desktop output directory and leave a browsable result link
+hmb   # build under the XDG state directory and keep a browsable result link
 hmgc  # clean old generations, run Nix GC, then optimise the Nix store
 ```
 
@@ -100,6 +100,11 @@ Custom package expressions belong in `packages/`, with source metadata in
 Karing is installed as a Fedora RPM outside Home Manager. Its subscriptions and
 settings remain in `~/.local/share/com.nebula.karing`; `hmu` does not update it.
 
+For WeChat 4.1.13.29 on x86_64 Linux, the nixpkgs archive redirects to an older
+package. The compatibility overlay downloads from Tencent using nixpkgs' original
+SHA-256. Other versions use the upstream recipe. The `wechat-source` check reads
+the Debian package name and version without starting WeChat.
+
 Zotero temporarily uses a hash-pinned official Linux bundle from
 `packages/zotero.nix` / `sources/zotero.nix`: nixpkgs currently combines Zotero's
 Gecko 140 build scripts with Firefox ESR 153, which fails during actor removal.
@@ -149,17 +154,17 @@ bash tests/ci.sh        # or: nix run .#test
 nix run .#test -- --eval-only # generated-config checks + full eval, no home build
 ```
 
-The five generated-config test scripts share one public snapshot rather than
-starting 24 separate Nix evaluations. Standalone scripts still work and each
-evaluates once. Inspecting the GC script no longer triggers a full home build or
-writes a desktop `result`; the full build is an explicit final test tier.
+The generated-config tests share one public snapshot. Standalone scripts each
+evaluate once. The helper tests run in a temporary checkout with a fake Nix
+command, so they also work outside the configured home directory.
+The full build runs in the final test tier.
 The snapshot includes no account credentials or secret file contents.
 
 The flake also wires real gates (note: no `--no-build`, or the check
 derivations are instantiated but never run):
 
 ```bash
-nix flake check         # also tests safe desktop refresh and WeChat font fallback
+nix flake check --keep-going # report independent failures in one run
 nix fmt                 # nixfmt over the tree (CI gates on the --check form)
 ```
 
@@ -242,6 +247,10 @@ The typing start delay is 1 second; rofi-rbw's CLI accepts integer seconds,
 while its per-key delay is in milliseconds. The
 `bitwarden-autotype-arguments` check parses the generated configuration and
 launchers with rofi-rbw's own parser.
+
+The rbw compatibility patch limits notification connection setup to 5 seconds.
+A stalled notification service therefore cannot hold the vault state lock
+indefinitely after a successful database sync.
 
 WPS Office is no longer installed on this host. GUI applications belong in the
 shared `apps/` catalog.

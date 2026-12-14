@@ -32,7 +32,11 @@ let
       export SSL_CERT_FILE=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
       nix flake update
       nix run .#update
-      exec nix run .#home-manager -- switch --flake .
+      nix run .#home-manager -- switch --flake . || {
+        status=$?
+        echo '[hmu] Home Manager switch failed after updating inputs. Use hms -n to retry with the same lock file.' >&2
+        exit "$status"
+      }
     '';
     ".local/bin/hmr" = mkCommand ''
       exec nix run .#home-manager -- switch --rollback --flake . "$@"

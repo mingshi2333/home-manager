@@ -51,7 +51,11 @@ in
       fi
     done
     if [ "''${#files[@]}" -eq 0 ]; then
-      mapfile -t files < <(${pkgs.git}/bin/git ls-files '*.nix' 2>/dev/null || ${pkgs.findutils}/bin/find . -name '*.nix')
+      # The index still lists files deleted in the working tree.
+      while IFS= read -r -d "" file; do
+        if [[ -f "$file" ]]; then files+=("$file"); fi
+      done < <(${pkgs.git}/bin/git ls-files -z -- '*.nix' 2>/dev/null || ${pkgs.findutils}/bin/find . -type f -name '*.nix' -print0)
+      if [ "''${#files[@]}" -eq 0 ]; then exit 0; fi
     fi
     exec ${pkgs.nixfmt}/bin/nixfmt "''${flags[@]}" "''${files[@]}"
   '';

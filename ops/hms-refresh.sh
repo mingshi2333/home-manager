@@ -89,8 +89,5 @@ export SSL_CERT_FILE=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
 
 update_nvidia_metadata
 
-# Decoupled: this refresher only regenerates source pins. Activation is a
-# separate, explicit step (the updater must never switch — see `nix run .#update`
-# vs. the switch composed by the hmu wrapper). Keeping refresh pure is what makes
-# `nix run .#update` a safe, reviewable primitive that can't clobber-then-apply.
-echo "[hms] source pins refreshed. Review 'git diff', then apply with hms."
+# The caller decides whether to switch. hmu does so automatically.
+echo "[hms] NVIDIA metadata check complete."

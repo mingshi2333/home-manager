@@ -1,0 +1,43 @@
+diff --git a/src/bin/rbw-agent/notifications.rs b/src/bin/rbw-agent/notifications.rs
+--- a/src/bin/rbw-agent/notifications.rs
++++ b/src/bin/rbw-agent/notifications.rs
+@@ -38,4 +38,16 @@ impl Handler {
+         extra_headers: axum::http::HeaderMap,
+     ) -> Result<(), Box<dyn std::error::Error>> {
++        tokio::time::timeout(
++            std::time::Duration::from_secs(5),
++            self.connect_inner(url, extra_headers),
++        )
++        .await?
++    }
++
++    async fn connect_inner(
++        &mut self,
++        url: String,
++        extra_headers: axum::http::HeaderMap,
++    ) -> Result<(), Box<dyn std::error::Error>> {
+         if self.is_connected() {
+             self.disconnect().await?;
+@@ -213,4 +225,22 @@
+ #[cfg(test)]
+ mod tests {
++    #[tokio::test]
++    async fn stalled_notification_handshake_times_out() {
++        // Leave the connection queued without replying to the WebSocket handshake.
++        let listener =
++            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let address = listener.local_addr().unwrap();
++        let mut handler = super::Handler::new();
++        let error = tokio::time::timeout(
++            std::time::Duration::from_secs(10),
++            handler.connect(format!("ws://{address}/"), Default::default()),
++        )
++        .await
++        .expect("a stalled notification connection must be bounded")
++        .expect_err("server never completed the WebSocket handshake");
++        assert!(error.is::<tokio::time::error::Elapsed>());
++        assert!(!handler.is_connected());
++    }
++
+     #[test]
+     fn hub_urls_use_websockets_for_both_schemes() {

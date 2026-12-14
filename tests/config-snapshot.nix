@@ -1,5 +1,5 @@
 # Project only public configuration; never read rbw credentials or home files.
-{ config }:
+{ config, lib }:
 {
   nixgl = {
     inherit (config.local.nixgl)
@@ -12,6 +12,7 @@
       ;
   };
   home = {
+    repositoryArg = lib.escapeShellArg config.local.hm.repository;
     packages = map toString config.home.packages;
     inherit (config.home) sessionVariables;
     scripts = builtins.mapAttrs (_: path: config.home.file.${path}.text) {

@@ -1,0 +1,22 @@
+# Temporary, narrowly scoped upstream compatibility repairs. Keep security
+# checks enabled and remove each override once the locked upstream recipe works.
+_final: prev: {
+  # A stalled notification connection must not hold the vault state lock forever.
+  rbw = prev.rbw.overrideAttrs (oldAttrs: {
+    patches = (oldAttrs.patches or [ ]) ++ [ ../packages/rbw-notification-timeout.patch ];
+  });
+
+  # The 2026-11-20 archive redirects to 4.1.13.26. Some Tencent CDN edges
+  # omit the COS headers nixpkgs checks before trying the official URL.
+  # Keep nixpkgs' hash and return to its fetcher on the next release.
+  wechat =
+    if prev.stdenv.hostPlatform.system == "x86_64-linux" && prev.wechat.version == "4.1.13.29" then
+      prev.wechat.overrideAttrs (old: {
+        src = prev.fetchurl {
+          inherit (old.passthru.source.upstream) url;
+          inherit (old.passthru.source.src) hash;
+        };
+      })
+    else
+      prev.wechat;
+}

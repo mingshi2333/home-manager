@@ -1,10 +1,27 @@
-{
-  pkgs,
-  home,
-  src,
-}:
+{ pkgs, home }:
+let
+  # Include only each test's fixtures so unrelated edits keep its cache valid.
+  testSource =
+    files:
+    pkgs.lib.fileset.toSource {
+      root = ../.;
+      fileset = pkgs.lib.fileset.unions files;
+    };
+  artifactSource = testSource [
+    ./artifact-locations.sh
+    ./session-validation-lib.sh
+    ../ops/artifact-root.sh
+  ];
+  refreshSource = testSource [
+    ./source-refresh.sh
+    ../ops/hms-refresh.sh
+    ../nvidia/driver.json
+  ];
+in
 {
   app-catalog = import ./app-catalog.nix { inherit pkgs; };
+  hmu-regressions = import ./hmu-regressions.nix { inherit pkgs home; };
+  rbw-notification-timeout = home.pkgs.rbw;
   # Keep the host's real nixGL derivation covered by upstream compatibility checks.
   nixgl-wrapper = home.config.local.nixgl.package;
   app-selection =
@@ -66,7 +83,7 @@
     touch "$out"
   '';
   artifact-locations = pkgs.runCommand "check-artifact-locations" { } ''
-    bash ${./artifact-locations.sh} ${src}
+    bash ${artifactSource}/tests/artifact-locations.sh
     touch "$out"
   '';
   source-refresh =
@@ -80,10 +97,20 @@
         ];
       }
       ''
-        cp -r ${src} src && cd src
-        bash tests/source-refresh.sh
+        bash ${refreshSource}/tests/source-refresh.sh
         touch "$out"
       '';
+  # Font tests alone never fetch the application. Check the actual pinned
+  # binary without building the GUI closure or launching WeChat.
+  wechat-source =
+    let
+      wechat = home.pkgs.wechat;
+    in
+    pkgs.runCommand "check-wechat-source" { nativeBuildInputs = [ pkgs.dpkg ]; } ''
+      test "$(dpkg-deb -f ${wechat.src} Package)" = wechat
+      test "$(dpkg-deb -f ${wechat.src} Version)" = ${pkgs.lib.escapeShellArg wechat.version}
+      touch "$out"
+    '';
   wechat-fonts = import ./wechat-fonts.nix {
     pkgs = home.pkgs;
     fontConfig = home.config.local.nixgl.compatibilityPolicies.wechat.extraEnv.FONTCONFIG_FILE;

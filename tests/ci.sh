@@ -38,8 +38,8 @@ if ((eval_only)); then
   printf '\n'
 else
   echo '== tier C: sandboxed checks and full home build (no switch) =='
-  nix flake check --no-write-lock-file
-  nix build --no-link --no-write-lock-file .#homeConfigurations.mingshi.activationPackage
+  nix flake check --keep-going --no-write-lock-file
+  nix build --keep-going --no-link --no-write-lock-file .#homeConfigurations.mingshi.activationPackage
 fi
 
 echo "All CI-safe tests passed."

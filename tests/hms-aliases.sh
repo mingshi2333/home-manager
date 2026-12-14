@@ -5,6 +5,7 @@ set -euo pipefail
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=tests/config-eval-lib.sh
 source "$repo_root/tests/config-eval-lib.sh"
+repository_arg=$(hm_config_raw .home.repositoryArg)
 commands_json=$(hm_config_json .home.scripts)
 alias_text=$(jq -r .aliases <<<"$commands_json")
 hms_script_text=$(jq -r .hms <<<"$commands_json")
@@ -98,21 +99,6 @@ assert_script_contains \
   'expected hmu wrapper script to export matching SSL_CERT_FILE for curl-compatible consumers'
 
 assert_script_contains \
-  "$hmu_script_text" \
-  '^nix flake update$' \
-  'expected hmu wrapper script to update the flake before refresh'
-
-assert_script_contains \
-  "$hmu_script_text" \
-  '^nix run \.#update$' \
-  'expected hmu wrapper to refresh pins via the flake update app (fresh eval, not a frozen store copy)'
-
-assert_script_contains \
-  "$hmu_script_text" \
-  '^exec nix run \.#home-manager -- switch --flake \.$' \
-  'expected hmu wrapper to activate via an explicit switch after refresh (decoupled from the updater)'
-
-assert_script_contains \
   "$hmr_script_text" \
   "nix run \.#home-manager -- switch --rollback --flake \." \
   'expected hmr wrapper script to use the flake-locked home-manager CLI'
@@ -150,13 +136,18 @@ cat > "$helper_test_dir/nix" <<'SH'
 printf '%s\n' "$*" >> "$HM_HELPER_TRACE"
 case "${HM_HELPER_FAIL:-}:$*" in
   'flake:flake update'|'refresh:run .#update') exit 42 ;;
+  'switch:run .#home-manager -- switch --flake .') exit 42 ;;
   build:*) exit 42 ;;
 esac
 SH
 chmod +x "$helper_test_dir/nix"
 export HM_HELPER_TRACE="$helper_test_dir/trace"
+export HM_HELPER_REPO="$helper_test_dir/test checkout"
+mkdir -p "$HM_HELPER_REPO"
 run_helper() {
-  PATH="$helper_test_dir:$PATH" bash -c "$1" -- "${@:2}"
+  # CI and other checkouts may have no access to the configured host path.
+  local script=${1//"$repository_arg"/'"$HM_HELPER_REPO"'}
+  PATH="$helper_test_dir:$PATH" bash -c "$script" -- "${@:2}"
 }
 assert_trace() {
   if [[ $(<"$HM_HELPER_TRACE") != "$1" ]]; then
@@ -168,19 +159,27 @@ assert_trace() {
 run_helper "$hms_script_text" -n
 assert_trace 'run .#home-manager -- switch --flake . -n'
 : > "$HM_HELPER_TRACE"
+update_trace=$'flake update\nrun .#update'
+switch_trace="$update_trace"$'\nrun .#home-manager -- switch --flake .'
 run_helper "$hmu_script_text"
-assert_trace $'flake update\nrun .#update\nrun .#home-manager -- switch --flake .'
-for fail_stage in flake refresh; do
+assert_trace "$switch_trace"
+for fail_stage in flake refresh switch; do
   : > "$HM_HELPER_TRACE"
   export HM_HELPER_FAIL="$fail_stage"
-  if run_helper "$hmu_script_text"; then
-    echo "hmu must stop after $fail_stage failure" >&2
+  status=0
+  run_helper "$hmu_script_text" 2>"$helper_test_dir/error" || status=$?
+  if [[ $status != 42 ]]; then
+    echo "hmu must propagate the $fail_stage failure status" >&2
     exit 1
   fi
-  if grep -q 'switch --flake' "$HM_HELPER_TRACE"; then
-    echo 'hmu tried to activate after a failed update' >&2
-    exit 1
-  fi
+  case "$fail_stage" in
+    flake) assert_trace 'flake update' ;;
+    refresh) assert_trace "$update_trace" ;;
+    switch)
+      assert_trace "$switch_trace"
+      grep -Fq 'hms -n' "$helper_test_dir/error"
+      ;;
+  esac
 done
 unset HM_HELPER_FAIL
 : > "$HM_HELPER_TRACE"
@@ -214,7 +213,7 @@ test "$(readlink "$build_dir/result")" = "$helper_test_dir/previous-build"
 unset HM_HELPER_FAIL
 : > "$HM_HELPER_TRACE"
 run_helper "$hmb_script_text" -n
-assert_trace "run $repo_root#home-manager -- build --flake $repo_root -n"
+assert_trace "run $HM_HELPER_REPO#home-manager -- build --flake $HM_HELPER_REPO -n"
 rm -- "$build_dir/result"
 printf 'user-owned result\n' > "$build_dir/result"
 : > "$HM_HELPER_TRACE"

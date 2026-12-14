@@ -43,6 +43,8 @@ nix run .#home-manager -- switch --flake .
 
 `hmu` updates the flake inputs, refreshes NVIDIA driver metadata, and then switches.
 Use it deliberately when you want new versions.
+If the switch fails, the wrapper preserves its exit status and suggests `hms -n`
+so you can retry the same inputs.
 
 For a safe preview of local configuration changes, use `hms -n`. `hmu` does not
 accept options and rejects `-n`/`--dry-run` before any update runs.
@@ -189,6 +191,17 @@ again to diagnose it. Look for the first failed package, not the later
 `home-manager-generation` dependency error. Pass the failing `.drv` path from
 the error to `nix log` to read its build output. After fixing the package,
 `hms -n` builds and previews the same locked configuration; `hms` applies it.
+
+To check the rbw patch and WeChat download together without switching, run
+
+```bash
+nix build --keep-going --no-link \
+  .#checks.x86_64-linux.rbw-notification-timeout \
+  .#checks.x86_64-linux.wechat-source
+```
+
+If a download fails its hash check, verify the package version and source before
+changing any pin. Tencent's Linux download URL can change contents across releases.
 
 If a switch fails, build the activation package first:
 

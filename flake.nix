@@ -15,7 +15,6 @@
 
   outputs =
     {
-      self,
       nixpkgs,
       gearlever-nixpkgs,
       home-manager,
@@ -27,6 +26,7 @@
       pkgs = import nixpkgs {
         inherit system;
         overlays = [
+          (import ./overlays/compatibility.nix)
           (_final: _prev: { gearlever = gearlever-nixpkgs.legacyPackages.${system}.gearlever; })
         ];
         # HM merges its nixpkgs.config from home.nix before importing its own
@@ -46,15 +46,11 @@
       apps.${system} = tooling.apps;
 
       # One small, non-secret projection shared by all generated-config tests.
-      lib.validation.${username} = import ./tests/config-snapshot.nix { config = home.config; };
-      checks.${system} =
-        (import ./tests/checks.nix {
-          inherit pkgs home;
-          src = self;
-        })
-        // {
-          hmu-regressions = import ./tests/hmu-regressions.nix { inherit pkgs home; };
-        };
+      lib.validation.${username} = import ./tests/config-snapshot.nix {
+        inherit (home) config;
+        inherit (pkgs) lib;
+      };
+      checks.${system} = import ./tests/checks.nix { inherit pkgs home; };
 
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [

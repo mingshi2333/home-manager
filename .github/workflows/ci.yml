@@ -14,7 +14,7 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@main
       - uses: DeterminateSystems/magic-nix-cache-action@main
       # Build and run every check, including the native/runtime smoke tests.
-      - run: nix flake check
+      - run: nix flake check --keep-going
       # Keep the nixGL build and writable MIME preference checks as required gates.
       - run: nix build --no-link .#checks.x86_64-linux.hmu-regressions
       - run: for script in tests/*.sh ops/*.sh; do bash -n "$script" || exit; done
@@ -24,7 +24,7 @@ jobs:
 
   # Deep eval gate: force-evaluate the entire home configuration (all modules,
   # the apps catalog, package metadata). A full activationPackage BUILD is
-  # deliberately out of scope — the closure (spotify, wpsoffice-cn, Electron
+  # deliberately out of scope — the closure (spotify, Electron
   # apps, QtWebEngine) exceeds a hosted runner's disk. Evaluating the drvPath
   # catches every eval-time error.
   eval:

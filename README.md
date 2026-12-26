@@ -49,9 +49,10 @@ The direct switch command is:
 nix run .#home-manager -- switch --flake .
 ```
 
-After a Fedora NVIDIA driver upgrade, refresh host metadata explicitly with
-`nix run .#update`, review the diff, then run `hms`. The refresher never activates
-anything, preserves unchanged pins, and writes each changed pin atomically.
+After a Fedora NVIDIA driver upgrade (or to refresh the Zotero release pin
+independently of `hmu`), run `nix run .#update`, review the diff, then run `hms`.
+The refresher never activates anything, preserves unchanged pins, and writes each
+changed pin atomically.
 
 ## Adding GUI Apps
 
@@ -105,30 +106,24 @@ package. The compatibility overlay downloads from Tencent using nixpkgs' origina
 SHA-256. Other versions use the upstream recipe. The `wechat-source` check reads
 the Debian package name and version without starting WeChat.
 
-Zotero temporarily uses a hash-pinned official Linux bundle from
-`packages/zotero.nix` / `sources/zotero.nix`: nixpkgs currently combines Zotero's
-Gecko 140 build scripts with Firefox ESR 153, which fails during actor removal.
-The official bundle keeps application and Gecko in sync without rolling back
-the whole input or ignoring build/security checks. Revisit this local package
-when nixpkgs supplies a matching runtime; it is intentionally not auto-updated
-by the NVIDIA metadata refresher.
+Zotero uses the official Linux release bundle via `packages/zotero.nix` and
+`sources/zotero.json` because upstream nixpkgs currently pairs Zotero with EOL
+Firefox ESR 140 (marked insecure and uncached on Hydra). `hmu` and
+`nix run .#update` automatically track Zotero's official Linux release redirect,
+prefetch its hash, and update `sources/zotero.json` atomically. Revisit the
+upstream package once nixpkgs moves Zotero to a supported ESR.
 
-Gear Lever 3.4.7 and its dependencies, including DwarFS 0.15.10, come from
-the exact `gearlever-nixpkgs` revision in `flake.nix`. `hmu` updates the main
-package set, not this pin. The desktop entry and nixGL wrapper are still
-managed normally. The pin also holds back security updates for this package
-and its dependencies. To upgrade deliberately, change that revision, run
-`nix flake lock`, then `nix build --no-link .#checks.x86_64-linux.gearlever`
-and preview with `hms -n` before applying.
+Gear Lever comes directly from the main `nixpkgs` input and updates automatically
+with `hmu`; `checks.x86_64-linux.gearlever` keeps it verified in CI.
 
-Tracy is built with its X11 backend to match the catalog policy. Its local
-override adds the missing `<cstdint>` include required by GCC 16; the injection
-is skipped automatically if an upstream release already supplies that header.
-The X11 build declares its Xrandr/OpenGL dependencies explicitly, and all of
-Tracy's sub-projects respect the Nix build parallelism limit. Its app-local
-`XDG_SESSION_TYPE=x11` also stops GLFW from selecting Wayland automatically;
-the hint is never exported to the whole desktop session.
-Its build override lives in `packages/tracy.nix`, separate from runtime policy.
+BlueMail's Linux notification sound patch lives in `packages/bluemail.nix` and
+`packages/bluemail-patch.py`, separate from its runtime wrapper in
+`apps/bluemail.nix`. The patch fails loudly during build if upstream changes
+an expected anchor, prefers host `pw-play` with a Nix-store `paplay` fallback,
+and is covered offline by `checks.x86_64-linux.bluemail-patch`.
+
+`modules/nixgl-runtime.nix` sets `enable32bits = false` because all wrapped
+catalog apps are 64-bit `x86_64`, avoiding the ~756 MiB i686 NVIDIA closure.
 
 The catalog rejects duplicate desktop IDs, aliases (including within one app),
 invalid launcher names/platforms/toolkits, and unknown selections. Render results

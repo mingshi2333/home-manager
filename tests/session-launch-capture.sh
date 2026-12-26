@@ -14,7 +14,7 @@ launchTimeout=15
 
 usage() {
   cat <<'EOF'
-Usage: session-launch-capture.sh --app qq|qq-wayland-test|qq-auto|zotero --launch-path shell|desktop --output-dir DIR [--probe-only] [--timeout SEC]
+Usage: session-launch-capture.sh --app anki|bluemail|gearlever|obsidian|wechat|zotero --launch-path shell|desktop --output-dir DIR [--probe-only] [--timeout SEC]
 EOF
 }
 

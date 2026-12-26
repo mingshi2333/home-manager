@@ -11,7 +11,19 @@ nix_prefetch_url_bin="@nix_prefetch_url_bin@"
 pending_tmp=""
 trap 'if [ -n "$pending_tmp" ]; then rm -f -- "$pending_tmp"; fi' EXIT
 
-# Refresh NVIDIA driver metadata; application source pins are maintained manually.
+write_json_file() {
+  local target=$1
+  shift
+  local tmp_file=""
+  tmp_file="$(mktemp "${target}.XXXXXX")"
+  pending_tmp="$tmp_file"
+  "$jq_bin" -n "$@" > "$tmp_file"
+  chmod 0644 "$tmp_file"
+  mv "$tmp_file" "$target"
+  pending_tmp=""
+}
+
+# Refresh host NVIDIA driver metadata and pinned external app sources (Zotero).
 if [ ! -x "$curl_bin" ] || [ ! -x "$jq_bin" ]; then
   echo "[hms] required source refresh tools are unavailable" >&2
   exit 1
@@ -63,31 +75,76 @@ update_nvidia_metadata() {
   local nvidia_hash=""
   local nvidia_hash_base32=""
   nvidia_hash_base32="$("$nix_prefetch_url_bin" "$nvidia_url")"
-  nvidia_hash="$("$nix_bin" hash to-sri --type sha256 "$nvidia_hash_base32")"
+  nvidia_hash="$("$nix_bin" hash convert --hash-algo sha256 --to sri "$nvidia_hash_base32")"
   if ! printf '%s\n' "$nvidia_hash" | "$grep_bin" -Eq '^sha256-[A-Za-z0-9+/=]+$'; then
     echo "[hms] invalid NVIDIA source hash for $current_version: ${nvidia_hash:-empty}" >&2
     exit 1
   fi
 
-  # Atomic write: build JSON with jq, write to tmp, then mv.
-  local driver_tmp=""
-  driver_tmp="$(mktemp nvidia/driver.json.XXXXXX)"
-  pending_tmp="$driver_tmp"
-  "$jq_bin" -n \
+  # Atomic write: build JSON with jq, set standard permissions, then mv.
+  write_json_file nvidia/driver.json \
     --arg version "$current_version" \
     --arg hash "$nvidia_hash" \
     --arg procVersion "$(cat /proc/driver/nvidia/version)" \
-    '{ version: $version, hash: $hash, procVersion: $procVersion }' \
-    > "$driver_tmp"
-  mv "$driver_tmp" nvidia/driver.json
-  pending_tmp=""
+    '{ version: $version, hash: $hash, procVersion: $procVersion }'
   echo "[hms] nvidia metadata updated for $current_version"
+}
+
+update_zotero_metadata() {
+  if [ ! -f sources/zotero.json ]; then
+    return 0
+  fi
+
+  local download_endpoint="https://www.zotero.org/download/client/dl?channel=release&platform=linux-x86_64"
+  local resolved_url=""
+  resolved_url="$("$curl_bin" --head --location --fail --silent --show-error --output /dev/null --write-out '%{url_effective}' "$download_endpoint")"
+
+  local current_version=""
+  if [[ "$resolved_url" =~ ^https://download\.zotero\.org/client/release/([0-9]+(\.[0-9]+)+)/Zotero-([0-9]+(\.[0-9]+)+)_linux-x86_64\.tar\.xz$ ]] &&
+    [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[3]}" ]; then
+    current_version="${BASH_REMATCH[1]}"
+  else
+    echo "[hms] unexpected Zotero release URL: ${resolved_url:-empty}" >&2
+    exit 1
+  fi
+
+  local stored_version="" stored_url="" stored_hash=""
+  stored_version="$("$jq_bin" -r '.version // empty' sources/zotero.json 2>/dev/null || true)"
+  stored_url="$("$jq_bin" -r '.url // empty' sources/zotero.json 2>/dev/null || true)"
+  stored_hash="$("$jq_bin" -r '.hash // empty' sources/zotero.json 2>/dev/null || true)"
+
+  local needs_hash_update=0
+  if [ -z "$stored_version" ] || [ "$stored_version" != "$current_version" ] || [ "$stored_url" != "$resolved_url" ]; then
+    needs_hash_update=1
+  elif [ -z "$stored_hash" ] || ! printf '%s\n' "$stored_hash" | "$grep_bin" -Eq '^sha256-[A-Za-z0-9+/=]+$'; then
+    needs_hash_update=1
+  fi
+
+  if [ "$needs_hash_update" -eq 0 ]; then
+    return 0
+  fi
+
+  local zotero_hash_base32="" zotero_hash=""
+  zotero_hash_base32="$("$nix_prefetch_url_bin" "$resolved_url")"
+  zotero_hash="$("$nix_bin" hash convert --hash-algo sha256 --to sri "$zotero_hash_base32")"
+  if ! printf '%s\n' "$zotero_hash" | "$grep_bin" -Eq '^sha256-[A-Za-z0-9+/=]+$'; then
+    echo "[hms] invalid Zotero source hash for $current_version: ${zotero_hash:-empty}" >&2
+    exit 1
+  fi
+
+  write_json_file sources/zotero.json \
+    --arg version "$current_version" \
+    --arg url "$resolved_url" \
+    --arg hash "$zotero_hash" \
+    '{ version: $version, url: $url, hash: $hash }'
+  echo "[hms] zotero metadata updated for $current_version"
 }
 
 export NIX_SSL_CERT_FILE=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
 export SSL_CERT_FILE=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
 
 update_nvidia_metadata
+update_zotero_metadata
 
 # The caller decides whether to switch. hmu does so automatically.
-echo "[hms] NVIDIA metadata check complete."
+echo "[hms] source metadata check complete."

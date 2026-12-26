@@ -16,13 +16,9 @@
     defaultApplications = {
       "application/epub+zip" = [ "ReadAny.desktop" ];
       "x-scheme-handler/codex" = [ "chatgpt.desktop" ];
-      "x-scheme-handler/discord-1490863275074781305" = [ "koodo-reader.desktop" ];
-      "x-scheme-handler/koodo-reader" = [ "koodo-reader.desktop" ];
     };
     associations.added = {
       "application/epub+zip" = [ "ReadAny.desktop" ];
-      "x-scheme-handler/discord-1490863275074781305" = [ "koodo-reader.desktop" ];
-      "x-scheme-handler/koodo-reader" = [ "koodo-reader.desktop" ];
     };
   };
 }

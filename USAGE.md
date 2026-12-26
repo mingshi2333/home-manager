@@ -41,15 +41,17 @@ source pins. It does not fetch new versions or rewrite metadata. It runs:
 nix run .#home-manager -- switch --flake .
 ```
 
-`hmu` updates the flake inputs, refreshes NVIDIA driver metadata, and then switches.
-Use it deliberately when you want new versions.
+`hmu` updates all flake inputs (including Gear Lever via main `nixpkgs`),
+refreshes NVIDIA driver and Zotero release metadata (`nix run .#update`), and
+then switches. Use it deliberately when you want new versions.
 If the switch fails, the wrapper preserves its exit status and suggests `hms -n`
 so you can retry the same inputs.
 
 For a safe preview of local configuration changes, use `hms -n`. `hmu` does not
 accept options and rejects `-n`/`--dry-run` before any update runs.
 
-For a Fedora NVIDIA driver upgrade, refresh the matching driver metadata:
+For a Fedora NVIDIA driver upgrade or a Zotero release check without updating
+flake inputs, refresh the metadata explicitly:
 
 ```bash
 nix run .#update
@@ -58,9 +60,9 @@ hms
 ```
 
 The refresher never switches, does not rewrite unchanged source pins, and
-preserves the old pin if downloading or validation fails. Zotero's official
-bundle is pinned separately in `sources/zotero.nix` and is not automatically
-updated by this command.
+preserves the old pin if downloading or validation fails. Both
+`nvidia/driver.json` and `sources/zotero.json` are refreshed automatically by
+this command (and therefore also by `hmu`).
 
 NVIDIA downloads track the running kernel module's exact version. If the desktop
 `XFree86` URL returns HTTP 404, the refresher uses NVIDIA's official data center

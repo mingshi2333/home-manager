@@ -5,7 +5,7 @@ set -euo pipefail
 sessionValidationLibDir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 sessionValidationRepoRoot=$(cd -- "${sessionValidationLibDir}/.." && pwd)
 sessionValidationFlakeConfig='.#homeConfigurations.mingshi.config'
-sessionValidationAllowedApps=(qq qq-wayland-test qq-auto zotero)
+sessionValidationAllowedApps=(anki bluemail gearlever obsidian wechat zotero)
 sessionValidationAllowedLaunchPaths=(shell desktop)
 # shellcheck source=ops/artifact-root.sh
 source "$sessionValidationRepoRoot/ops/artifact-root.sh"
@@ -192,13 +192,13 @@ sv_csv_to_lines() {
 }
 
 sv_normalize_apps() {
-  local csv=${1:-qq,zotero}
+  local csv=${1:-obsidian,zotero}
   local item
   local normalized=()
 
   while IFS= read -r item; do
     case "$item" in
-      qq|qq-wayland-test|qq-auto|zotero) normalized+=("$item") ;;
+      anki|bluemail|gearlever|obsidian|wechat|zotero) normalized+=("$item") ;;
       *) sv_fail "unsupported app '${item}'; allowed: ${sessionValidationAllowedApps[*]}" ;;
     esac
   done < <(sv_csv_to_lines "$csv")
@@ -210,21 +210,10 @@ sv_normalize_apps() {
   printf '%s\n' "${normalized[@]}"
 }
 
-sv_is_qq_surface() {
-  local app=$1
-
-  case "$app" in
-    qq|qq-wayland-test|qq-auto) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 sv_runtime_process_pattern() {
   local app=$1
 
   case "$app" in
-    qq|qq-wayland-test|qq-auto) printf 'qq\n' ;;
-    zotero) printf 'zotero\n' ;;
     *) printf '%s\n' "$app" ;;
   esac
 }

@@ -161,25 +161,41 @@ in
     export PATH="$PATH:/usr/bin"
 
     $DRY_RUN_CMD mkdir -p "$HOME/.local/share/applications"
-    $DRY_RUN_CMD rm -f "$HOME/.local/share/applications/rofi-rbw-autotype.desktop"
-    $DRY_RUN_CMD install -m 0644 \
-      "${rofiRbwDesktopFile}" \
-      "$HOME/.local/share/applications/rofi-rbw-autotype.desktop"
-    $DRY_RUN_CMD rm -f "$HOME/.local/share/applications/rofi-rbw-autotype-xwayland.desktop"
-    $DRY_RUN_CMD install -m 0644 \
-      "${rofiRbwXwaylandDesktopFile}" \
-      "$HOME/.local/share/applications/rofi-rbw-autotype-xwayland.desktop"
-    $DRY_RUN_CMD rm -f "$HOME/.local/share/applications/rofi-rbw-autotype-totp.desktop"
-    $DRY_RUN_CMD install -m 0644 \
-      "${rofiRbwTotpDesktopFile}" \
-      "$HOME/.local/share/applications/rofi-rbw-autotype-totp.desktop"
+    rofiRbwChanged=0
+    installRofiRbwDesktop() {
+      local src=$1
+      local dst="$HOME/.local/share/applications/$2"
+      if [ -f "$dst" ] && [ ! -L "$dst" ] && ${pkgs.diffutils}/bin/cmp -s "$src" "$dst"; then
+        return 0
+      fi
+      rofiRbwChanged=1
+      $DRY_RUN_CMD rm -f "$dst"
+      $DRY_RUN_CMD install -m 0644 "$src" "$dst"
+    }
+    installRofiRbwDesktop "${rofiRbwDesktopFile}" "rofi-rbw-autotype.desktop"
+    installRofiRbwDesktop "${rofiRbwXwaylandDesktopFile}" "rofi-rbw-autotype-xwayland.desktop"
+    installRofiRbwDesktop "${rofiRbwTotpDesktopFile}" "rofi-rbw-autotype-totp.desktop"
 
     if [ -z "''${DRY_RUN_CMD:-}" ]; then
-      if command -v kbuildsycoca6 >/dev/null 2>&1; then
+      rofiRbwNeedsRegistration=$rofiRbwChanged
+      if [ "$rofiRbwNeedsRegistration" -eq 0 ] && command -v busctl >/dev/null 2>&1 &&
+        busctl --user --auto-start=no introspect org.kde.kglobalaccel /kglobalaccel >/dev/null 2>&1; then
+        for component in \
+          rofi_rbw_autotype_desktop \
+          rofi_rbw_autotype_xwayland_desktop \
+          rofi_rbw_autotype_totp_desktop; do
+          if ! busctl --user introspect org.kde.kglobalaccel "/component/$component" >/dev/null 2>&1; then
+            rofiRbwNeedsRegistration=1
+            break
+          fi
+        done
+      fi
+
+      if [ "$rofiRbwChanged" -eq 1 ] && command -v kbuildsycoca6 >/dev/null 2>&1; then
         kbuildsycoca6 --noincremental >/dev/null
       fi
 
-      if command -v busctl >/dev/null 2>&1 &&
+      if [ "$rofiRbwNeedsRegistration" -eq 1 ] && command -v busctl >/dev/null 2>&1 &&
         busctl --user --auto-start=no introspect org.kde.kglobalaccel /kglobalaccel >/dev/null 2>&1; then
         # KGlobalAccel may live inside KWin. Drop only our cached desktop
         # components so registration loads their current Exec commands.
@@ -232,6 +248,8 @@ in
           "Bitwarden Auto-Type Same-Page TOTP" \
           "Bitwarden Auto-Type Same-Page TOTP" >/dev/null
 
+        # Qt keycodes: Ctrl (0x04000000) | Alt (0x08000000) | Shift (0x02000000) | Key
+        # 201326658 = Ctrl+Alt+B, 234881090 = Ctrl+Alt+Shift+B, 201326671 = Ctrl+Alt+O
         busctl --user call \
           org.kde.kglobalaccel \
           /kglobalaccel \
@@ -278,6 +296,9 @@ in
           4 >/dev/null
       fi
     fi
+
+    unset -f installRofiRbwDesktop
+    unset rofiRbwChanged rofiRbwNeedsRegistration
 
     export PATH="$rofiRbwSavedPath"
     unset rofiRbwSavedPath

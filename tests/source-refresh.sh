@@ -5,13 +5,22 @@ set -euo pipefail
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 test_dir=$(mktemp -d)
 trap 'rm -rf -- "$test_dir"' EXIT
-mkdir -p "$test_dir/bin" "$test_dir/work/nvidia"
+mkdir -p "$test_dir/bin" "$test_dir/work/nvidia" "$test_dir/work/sources"
 export REFRESH_TEST_HASH='sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
 export REFRESH_TEST_CALLS="$test_dir/prefetch-calls"
 
 cat > "$test_dir/bin/curl" <<'SH'
 #!/usr/bin/env bash
-printf '%s' "${REFRESH_TEST_NVIDIA_STATUS:-200}"
+url="${!#}"
+case "$url" in
+  https://www.zotero.org/download/client/dl*)
+    test "${REFRESH_TEST_ZOTERO_CURL_FAIL:-0}" -eq 0 || exit 22
+    printf '%s' "${REFRESH_TEST_ZOTERO_URL:-}"
+    ;;
+  *)
+    printf '%s' "${REFRESH_TEST_NVIDIA_STATUS:-200}"
+    ;;
+esac
 SH
 cat > "$test_dir/bin/nix" <<'SH'
 #!/usr/bin/env bash
@@ -40,6 +49,7 @@ sed \
   "$repo_root/ops/hms-refresh.sh" > "$test_dir/refresh"
 
 run_refresh() { (cd "$test_dir/work" && bash "$test_dir/refresh"); }
+
 # Driver updates fail before writing and skip unchanged pins.
 cp "$repo_root/nvidia/driver.json" "$test_dir/work/nvidia/driver.json"
 driver_sum=$(sha256sum "$test_dir/work/nvidia/driver.json")
@@ -54,6 +64,7 @@ if run_refresh; then echo 'expected invalid driver hash failure' >&2; exit 1; fi
 test "$(sha256sum "$test_dir/work/nvidia/driver.json")" = "$driver_sum"
 export REFRESH_TEST_HASH="$valid_hash"
 run_refresh
+test "$(stat -c '%a' "$test_dir/work/nvidia/driver.json")" = 644
 jq -e --arg hash "$valid_hash" '.version == "99.1.2" and .hash == $hash' \
   "$test_dir/work/nvidia/driver.json" >/dev/null
 call_count=$(wc -l < "$REFRESH_TEST_CALLS")
@@ -70,4 +81,43 @@ jq -e --arg hash "$valid_hash" '.version == "99.1.3" and .hash == $hash' \
 call_count=$(wc -l < "$REFRESH_TEST_CALLS")
 run_refresh
 test "$(wc -l < "$REFRESH_TEST_CALLS")" -eq "$call_count"
+
+# Zotero updates validate the resolved URL and hash before writing atomically,
+# preserve existing pins on failure, and skip prefetch when unchanged.
+cp "$repo_root/sources/zotero.json" "$test_dir/work/sources/zotero.json"
+zotero_sum=$(sha256sum "$test_dir/work/sources/zotero.json")
+
+export REFRESH_TEST_ZOTERO_CURL_FAIL=1
+if run_refresh; then echo 'expected zotero curl failure' >&2; exit 1; fi
+test "$(sha256sum "$test_dir/work/sources/zotero.json")" = "$zotero_sum"
+export REFRESH_TEST_ZOTERO_CURL_FAIL=0
+
+export REFRESH_TEST_ZOTERO_URL='https://evil.example.com/Zotero-99.0.0_linux-x86_64.tar.xz'
+if run_refresh; then echo 'expected unexpected zotero URL failure' >&2; exit 1; fi
+test "$(sha256sum "$test_dir/work/sources/zotero.json")" = "$zotero_sum"
+
+export REFRESH_TEST_ZOTERO_URL='https://download.zotero.org/client/release/99.0.1/Zotero-99.0.2_linux-x86_64.tar.xz'
+if run_refresh; then echo 'expected mismatched zotero version URL failure' >&2; exit 1; fi
+test "$(sha256sum "$test_dir/work/sources/zotero.json")" = "$zotero_sum"
+
+export REFRESH_TEST_ZOTERO_URL='https://download.zotero.org/client/release/99.0.1/Zotero-99.0.1_linux-x86_64.tar.xz'
+export REFRESH_TEST_PREFETCH_FAIL=1
+if run_refresh; then echo 'expected zotero prefetch failure' >&2; exit 1; fi
+test "$(sha256sum "$test_dir/work/sources/zotero.json")" = "$zotero_sum"
+export REFRESH_TEST_PREFETCH_FAIL=0
+
+export REFRESH_TEST_HASH=invalid
+if run_refresh; then echo 'expected invalid zotero hash failure' >&2; exit 1; fi
+test "$(sha256sum "$test_dir/work/sources/zotero.json")" = "$zotero_sum"
+export REFRESH_TEST_HASH="$valid_hash"
+
+run_refresh
+test "$(stat -c '%a' "$test_dir/work/sources/zotero.json")" = 644
+jq -e --arg hash "$valid_hash" --arg url "$REFRESH_TEST_ZOTERO_URL" \
+  '.version == "99.0.1" and .url == $url and .hash == $hash' \
+  "$test_dir/work/sources/zotero.json" >/dev/null
+call_count=$(wc -l < "$REFRESH_TEST_CALLS")
+run_refresh
+test "$(wc -l < "$REFRESH_TEST_CALLS")" -eq "$call_count"
+
 echo 'source refresh behavior checks passed'

@@ -1,13 +1,13 @@
 { pkgs, standardApp, ... }:
 standardApp {
-  pkg = pkgs.bluemail;
+  pkg = import ../packages/bluemail.nix { inherit pkgs; };
   repairProfile = "xwayland-safe";
   disableVulkan = true;
   disableChromiumVulkan = true;
   compatibility = {
     health = "healthy";
     notes = [
-      "Electron email client wrapped with nixGL; pinned to XWayland with NVIDIA Vulkan guard."
+      "Electron email client wrapped with nixGL; pinned to XWayland with NVIDIA Vulkan guard; patched via packages/bluemail.nix for Linux notification sounds."
     ];
   };
   desktopName = "BlueMail (nixGL)";

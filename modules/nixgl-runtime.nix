@@ -13,6 +13,8 @@ let
   fcitxEnv = import ./fcitx-env.nix;
   nixglPackages = pkgs.callPackage ../nixgl-noimpure.nix {
     inherit nvidiaVersion nvidiaHash;
+    # All wrapped catalog apps are 64-bit x86_64; skip the ~756 MiB i686 driver closure.
+    enable32bits = false;
   };
   nixGLPackage = nixglPackages.nixGLNvidia;
   nixGLBin = "${nixGLPackage}/bin/nixGLNvidia-${nvidiaVersion}";

@@ -68,7 +68,7 @@ in
     };
     update = {
       type = "app";
-      meta.description = "Refresh NVIDIA driver metadata; does not switch";
+      meta.description = "Refresh NVIDIA driver and Zotero source metadata; does not switch";
       program = "${refreshScript}";
     };
   };

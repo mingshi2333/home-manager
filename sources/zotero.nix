@@ -1,9 +1,11 @@
-# Official application and matching Gecko runtime; do not substitute nixpkgs Firefox.
+# Official application and matching Gecko runtime; refreshed automatically by `hmu` / `nix run .#update`.
 { fetchurl }:
+let
+  meta = builtins.fromJSON (builtins.readFile ./zotero.json);
+in
 {
-  version = "10.0.2";
+  inherit (meta) version;
   src = fetchurl {
-    url = "https://download.zotero.org/client/release/10.0.2/Zotero-10.0.2_linux-x86_64.tar.xz";
-    hash = "sha256-X37Uhr8tqscDuQVQDdgja1tpgvd1nwaZYQrJJnZLKpA=";
+    inherit (meta) url hash;
   };
 }

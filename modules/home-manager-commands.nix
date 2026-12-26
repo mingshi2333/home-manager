@@ -7,6 +7,14 @@
 
 let
   repository = config.local.hm.repository;
+  desktopDefaults = import ../lib/desktop-defaults.nix { inherit config; };
+  zshPreferredPath =
+    lib.concatMapStringsSep " " lib.escapeShellArg
+      desktopDefaults.preferredPathEntries;
+  zshRemoveNixPathLines = lib.concatMapStringsSep "\n" (
+    p: "path=(\${path:#${lib.escapeShellArg p}})"
+  ) desktopDefaults.nixPathEntries;
+  zshAppendNixPath = lib.concatMapStringsSep " " lib.escapeShellArg desktopDefaults.nixPathEntries;
   mkCommand = text: {
     text = ''
       #!${pkgs.runtimeShell}
@@ -138,9 +146,9 @@ in
 
         ".config/home-manager/zsh-extra.sh".text = ''
           if [ -n "$ZSH_VERSION" ]; then
-            path=(''${HOME}/.local/bin /usr/local/bin /usr/bin /usr/local/sbin /usr/sbin ''${HOME}/.cache/.bun/bin ''${path})
-            path=(''${path:#''${HOME}/.nix-profile/bin} ''${path:#/nix/var/nix/profiles/default/bin})
-            path+=("''${HOME}/.nix-profile/bin" /nix/var/nix/profiles/default/bin)
+            path=(${zshPreferredPath} ''${path})
+          ${zshRemoveNixPathLines}
+            path+=(${zshAppendNixPath})
             typeset -U path
             export PATH
           fi

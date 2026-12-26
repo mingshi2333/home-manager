@@ -61,14 +61,8 @@ if [[ "$bluemail_vulkan_driver" != "/run/nonexistent/bluemail-disable-vulkan-dri
   exit 1
 fi
 
-if ! jq -e '.tracy.platform == "x11" and .tracy.extraEnv.XDG_SESSION_TYPE == "x11"' \
-  <<<"$policies_json" >/dev/null; then
-  echo "tracy must select its GLFW X11 backend in the app-local environment" >&2
-  exit 1
-fi
-
 if jq -e 'has("XDG_SESSION_TYPE")' <<<"$session_variables_json" >/dev/null; then
-  echo "Tracy's backend hint must not override the whole desktop session" >&2
+  echo "App-local backend hints must not override the whole desktop session" >&2
   exit 1
 fi
 

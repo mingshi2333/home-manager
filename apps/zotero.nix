@@ -5,8 +5,9 @@
   ...
 }:
 standardApp {
-  # nixpkgs currently pairs Zotero's Gecko 140 scripts with Firefox ESR 153.
-  # Use the fixed official bundle until those runtime versions agree upstream.
+  # Upstream nixpkgs Zotero currently pulls EOL Firefox ESR 140 (marked insecure
+  # and uncached on Hydra). Track the official release bundle in sources/zotero.json,
+  # refreshed automatically by `hmu` / `nix run .#update`.
   pkg = pkgs.callPackage ../packages/zotero.nix { };
   platform = "x11";
   extraEnv = {

@@ -4,8 +4,6 @@
   inputs = {
     # Standalone Fedora host: nixpkgs-unstable, locked in flake.lock.
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    # Keep Gear Lever and its DwarFS dependency on the same tested package set.
-    gearlever-nixpkgs.url = "github:NixOS/nixpkgs/19cfded70b91ca0981373973c5b1efffdd4d6647";
     home-manager = {
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -16,7 +14,6 @@
   outputs =
     {
       nixpkgs,
-      gearlever-nixpkgs,
       home-manager,
       ...
     }:
@@ -27,7 +24,6 @@
         inherit system;
         overlays = [
           (import ./overlays/compatibility.nix)
-          (_final: _prev: { gearlever = gearlever-nixpkgs.legacyPackages.${system}.gearlever; })
         ];
         # HM merges its nixpkgs.config from home.nix before importing its own
         # package set. Keep the unfree policy in that single owning module.

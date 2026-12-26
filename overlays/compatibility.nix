@@ -19,4 +19,39 @@ _final: prev: {
       })
     else
       prev.wechat;
+
+  # Upstream sets pname = "onedrivegui" while pyproject.toml names the project
+  # "onedrive-gui" (onedrive_gui-*.dist-info), failing pythonMetadataCheckPhase.
+  onedrivegui =
+    if prev.onedrivegui.pname == "onedrivegui" then
+      prev.onedrivegui.overrideAttrs {
+        dontCheckPythonMetadata = true;
+      }
+    else
+      prev.onedrivegui;
+
+  # Upstream python3Packages.orjson is now a shim depending on meteorjson, which
+  # anki's offline uvWheels cache omits from its explicit pythonDeps list.
+  anki =
+    let
+      pyPkgs = prev.anki.passthru.python.pkgs;
+      orjsonDeps = (pyPkgs.orjson.dependencies or [ ]) ++ (pyPkgs.orjson.propagatedBuildInputs or [ ]);
+      meteorjson = pyPkgs.meteorjson or null;
+    in
+    if meteorjson != null && prev.lib.elem meteorjson orjsonDeps then
+      prev.anki.overrideAttrs (oldAttrs: {
+        env =
+          (oldAttrs.env or { })
+          // prev.lib.optionalAttrs (oldAttrs ? env && oldAttrs.env ? UV_FIND_LINKS) {
+            UV_FIND_LINKS = toString (
+              prev.runCommand "anki-uv-wheels-compat" { } ''
+                mkdir -p "$out"
+                ln -s ${oldAttrs.env.UV_FIND_LINKS}/*.whl "$out"/
+                ln -sf ${meteorjson.dist}/*.whl "$out"/
+              ''
+            );
+          };
+      })
+    else
+      prev.anki;
 }
